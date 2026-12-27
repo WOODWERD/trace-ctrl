@@ -1,0 +1,109 @@
+/* Copyright (C) 2026 WOODWERD LLC. SPDX-License-Identifier: AGPL-3.0-only */
+/* WOODWERD Digital Draft 2 and the ESP Ctrl Retrofit. Replaced by the shared token file when it exists. */
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/Inter-Regular.woff2) format('woff2');
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/Inter-Medium.woff2) format('woff2');
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  font-display: swap;
+  src: url(fonts/Inter-SemiBold.woff2) format('woff2');
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/Inter-Bold.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/jetbrains-mono-latin-400-normal.woff2) format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/jetbrains-mono-latin-500-normal.woff2) format('woff2');
+}
+:root {
+  --print: #ffffff;
+  --ground: #f9f7f3;
+  --surface: #ffffff;
+  --line: #e2e0da;
+  --strong: #c9c7c0;
+  --ink: #0c0b09;
+  --soft: #5d6267;
+  --accent: #c4944a;
+  --accent-text: #8a5f22;
+  --accent-tint: #f0e2c8;
+  --ok: #2f9e5f;
+  --attention: #ff9f43;
+  --fault: #d0453a;
+  --band: #0c0b09;
+  --band-ink: #ffffff;
+  --band-soft: #a9a49a;
+  --band-line: #3a3733;
+  --band-bad: #ff8f85;
+  --primary: #0c0b09;
+  --on-primary: #ffffff;
+  --focus: #2f6db3;
+  --t-micro: 9.3px;
+  --t-cap: 11.8px;
+  --t-body: 15px;
+  --t-area: 19.1px;
+  --t-name: 24.3px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ground: #141311;
+    --surface: #1c1a17;
+    --line: #2a2c2f;
+    --strong: #3a3d41;
+    --ink: #eceae6;
+    --soft: #a3a8ad;
+    --accent-text: #d4a85e;
+    --accent-tint: #3a2e16;
+    --band: #34373b;
+    --band-ink: #f4f4f2;
+    --band-line: #55595e;
+    --primary: #eceae6;
+    --on-primary: #141311;
+    --focus: #7fb2ea;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --ground: #141311;
+  --surface: #1c1a17;
+  --line: #2a2c2f;
+  --strong: #3a3d41;
+  --ink: #eceae6;
+  --soft: #a3a8ad;
+  --accent-text: #d4a85e;
+  --accent-tint: #3a2e16;
+  --band: #34373b;
+  --band-ink: #f4f4f2;
+  --band-line: #55595e;
+  --primary: #eceae6;
+  --on-primary: #141311;
+  --focus: #7fb2ea;
+  color-scheme: dark;
+}
+@media (max-width: 820px) {
+  :root {
+    --t-area: 15px;
+    --t-name: 19.1px;
+  }
+}

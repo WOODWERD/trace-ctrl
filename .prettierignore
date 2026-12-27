@@ -1,0 +1,4 @@
+site/vendor/
+site/fonts/
+LICENSES/
+package-lock.json
