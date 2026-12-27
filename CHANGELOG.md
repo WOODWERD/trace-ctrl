@@ -1,5 +1,9 @@
 # Changelog
 
+## x0.0.2, 2026-12-27
+
+- The All WOODWERD tools menu lists every tool, grouped by job.
+
 ## x0.0.1, 2026-12-27
 
 First shared version, for testing.
