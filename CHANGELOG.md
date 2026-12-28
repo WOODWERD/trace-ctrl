@@ -1,5 +1,10 @@
 # Changelog
 
+## x0.0.6, 2026-12-28
+
+- The page says in plain text what Trace Ctrl does, under the app, and its title and description say what it is for,
+  so searches and AI assistants can find it.
+
 ## x0.0.5, 2026-12-28
 
 - A new photo opens on its own step first, with Turn left, Turn right, Straighten and Crop. Then you trace it.

@@ -1547,3 +1547,24 @@ details.alltools[open] > summary::after {
     justify-content: flex-end;
   }
 }
+
+/* What the page is for, in plain text under the app. Search engines and AI assistants read this part. */
+.about {
+  max-width: 70ch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 21px;
+}
+.about h2 {
+  margin: 0;
+  font-size: var(--t-area);
+  font-weight: 600;
+}
+.about p,
+.about ol {
+  margin: 0;
+}
+.about ol {
+  padding-left: 21px;
+}

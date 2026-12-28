@@ -4,11 +4,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>Trace Ctrl</title>
+    <title>Trace Ctrl: photo of a tool to a true-size SVG, DXF or Gridfinity bin</title>
     <meta
       name="description"
-      content="Turn a photo of a tool into a true-size outline, and keep it in your own private GitHub repo."
+      content="Trace a hand tool from a photo, free, in your browser. Get a true-size SVG or DXF for foam inserts and shadow boards, or a Gridfinity bin with no CAD."
     />
+    <link rel="canonical" href="https://woodwerd.github.io/trace-ctrl/" />
+    <meta property="og:title" content="Trace Ctrl: photo of a tool to a true-size SVG, DXF or Gridfinity bin" />
+    <meta
+      property="og:description"
+      content="Trace a hand tool from a photo, free, in your browser. Get a true-size SVG or DXF for foam inserts and shadow boards, or a Gridfinity bin with no CAD."
+    />
+    <meta property="og:url" content="https://woodwerd.github.io/trace-ctrl/" />
+    <meta property="og:image" content="https://woodwerd.github.io/img/print.webp" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="apple-touch-icon.png" />
@@ -301,7 +309,7 @@
         <div class="brand">
           <h1>Trace Ctrl</h1>
           <span class="by">A photo in, a true-size outline out</span>
-          <span class="by mono">· x0.0.5</span>
+          <span class="by mono">· x0.0.6</span>
         </div>
         <div class="leds">
           <span id="leds" class="leds" aria-live="polite"></span>
@@ -335,6 +343,28 @@
       </header>
 
       <main id="app" class="app"></main>
+
+      <section class="about" aria-labelledby="aboutHeading">
+        <h2 id="aboutHeading">What Trace Ctrl does</h2>
+        <p>
+          Trace Ctrl turns a photo of a hand tool into an outline at its true size. Use the outline for a Gridfinity
+          bin, a shadow board or a foam insert. It's free and open source, and there's no account.
+        </p>
+        <ol>
+          <li>Take a photo from above, best on the <a href="photo-sheet.pdf">printed photo sheet</a>.</li>
+          <li>Check the edge it finds, and fix it with a brush if it needs it.</li>
+          <li>Type the length you measured, so the outline comes out true to size.</li>
+          <li>
+            Save an SVG or DXF, or press Make a bin to open it in
+            <a href="https://woodwerd.github.io/grid-ctrl/">Grid Ctrl</a>, which makes the file to print with no CAD.
+          </li>
+        </ol>
+        <p>
+          See the whole way
+          <a href="https://woodwerd.github.io/photo-to-gridfinity-bin.html">from a photo to a Gridfinity bin</a>, or
+          read the <a href="guide.html">user guide</a>.
+        </p>
+      </section>
 
       <footer class="foot">
         <div class="maker">
@@ -448,7 +478,7 @@
           >
         </div>
         <p>
-          <b>Trace Ctrl x0.0.5</b> · <a href="guide.html">User guide</a> ·
+          <b>Trace Ctrl x0.0.6</b> · <a href="guide.html">User guide</a> ·
           <a href="https://github.com/WOODWERD/trace-ctrl">Source code</a>,
           <a href="https://github.com/WOODWERD/trace-ctrl/blob/main/LICENSE">AGPL-3.0</a> · by WOODWERD LLC
           <button type="button" class="lnk" data-act="disconnect" hidden>Disconnect</button>

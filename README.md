@@ -1,10 +1,10 @@
 # Trace Ctrl
 
-**A photo of a tool in, a true-size outline out, in your browser.**
+**Turn a photo of a tool into a true-size outline for a Gridfinity bin, shadow board or foam insert, in your browser.**
 
-For Gridfinity bins, shadow boards and foam inserts.
+Free, with no CAD and no account. Saves SVG and DXF, or opens the outline in Grid Ctrl to make the bin.
 
-**[Open Trace Ctrl](https://woodwerd.github.io/trace-ctrl/)** · [User guide](https://woodwerd.github.io/trace-ctrl/guide.html)
+**[Open Trace Ctrl](https://woodwerd.github.io/trace-ctrl/)** · [User guide](https://woodwerd.github.io/trace-ctrl/guide.html) · [From photo to Gridfinity bin](https://woodwerd.github.io/photo-to-gridfinity-bin.html)
 
 > An early test version. Check the length and width of an outline against a ruler before you cut or print anything.
 
