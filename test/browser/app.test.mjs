@@ -277,6 +277,23 @@ test('Make a bin hands the tool to Grid Ctrl', async (t) => {
   assert.equal(JSON.parse(inbox).name, 'Wrench');
 });
 
+test('Share hands the tool to Tool Profiles at its typed size, without its home', async (t) => {
+  const page = await openPage(t, PHONE);
+  await traceTool(page);
+  await page.getByText('Set the size first').waitFor();
+  assert.ok(await button(page, 'share').isDisabled(), 'off until the size is known');
+  await fill(page, { length: '200', name: 'Wrench', home: 'Drawer 2' });
+  const [library] = await Promise.all([page.context().waitForEvent('page'), button(page, 'share').click()]);
+  await library.waitForLoadState();
+  assert.match(library.url(), /\/tool-profiles\/#inbox$/);
+  const inbox = await library.evaluate(() => localStorage.getItem('toolprofiles.inbox'));
+  const { name, length, home, outline } = JSON.parse(inbox);
+  const alongIt = outline.map(([, y]) => y);
+  assert.deepEqual([name, length, home], ['Wrench', 200, undefined]);
+  assert.ok(Math.abs(Math.max(...alongIt) - Math.min(...alongIt) - 200) < 0.3, 'the outline is 200 mm long too');
+  assert.ok(!inbox.includes('Drawer 2'));
+});
+
 test('saved tools with odd names or damaged files do no harm', async (t) => {
   const outline = [
     [0, 0],

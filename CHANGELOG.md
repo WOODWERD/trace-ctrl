@@ -1,5 +1,10 @@
 # Changelog
 
+## x0.0.3, 2026-12-28
+
+- Share hands a tool to Tool Profiles, the public library, without its photo or home.
+- The All WOODWERD tools menu lists Tool Profiles.
+
 ## x0.0.2, 2026-12-27
 
 - The All WOODWERD tools menu lists every tool, grouped by job.

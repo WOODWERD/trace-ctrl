@@ -34,7 +34,7 @@ Tracing takes a few seconds, and there's nothing more to download.
 
 ## Your data
 
-Everything runs on your device, and the photo stays there unless you save it. There are no accounts and no analytics, and nothing is sent to WOODWERD.
+Everything runs on your device, and the photo stays there unless you save it. There are no accounts and no analytics. Nothing is sent to WOODWERD, unless you choose to share an outline in the public library.
 
 If you connect a GitHub repo, Trace Ctrl talks only to GitHub, and only about that repo. It refuses to save to a public one. Each tool gets a folder:
 
@@ -107,7 +107,7 @@ npm run test:browser
 
 Ideas and problems are welcome in [Issues](https://github.com/WOODWERD/trace-ctrl/issues). If you change the code, run `npm run format` and both sets of tests. When you change the version, change it in `CHANGELOG.md`, `site/files.js`, `site/sw.js` and both pages. A test checks that they agree.
 
-A library of outlines shared by everyone is planned, and isn't open yet.
+To share an outline with everyone, choose Share when you save. It opens [Tool Profiles](https://woodwerd.github.io/tool-profiles/), a public library.
 
 ## Credits and license
 
@@ -115,7 +115,7 @@ A library of outlines shared by everyone is planned, and isn't open yet.
 
 - **Code:** [GNU AGPL 3.0](LICENSE) only. Use it for anything, including business. If you share a changed version, or run one as a website, you must offer its source code under the same license.
 - **Other people's parts** keep their own licenses. All of them are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Outlines shared with the community** will be under [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt), once that opens: use and improve them with credit, and keep the versions you share just as open.
+- **Outlines shared with the community** are under [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt): use and improve them with credit, and keep the versions you share just as open.
 
 The outlines you make are yours, and stay private unless you share them. These licenses don't cover them. They don't cover the WOODWERD mark either.
 

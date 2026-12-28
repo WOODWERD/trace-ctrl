@@ -1477,19 +1477,6 @@ details.alltools[open] > summary::after {
 .way .row {
   flex: none;
 }
-.way.off {
-  border-style: dashed;
-  background: var(--ground);
-}
-.way.off b {
-  color: var(--soft);
-}
-.soon {
-  font-size: var(--t-cap);
-  font-weight: 500;
-  color: var(--soft);
-  white-space: nowrap;
-}
 .key.pri {
   background: var(--primary);
   color: var(--on-primary);

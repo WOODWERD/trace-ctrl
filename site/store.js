@@ -6,6 +6,9 @@ const CONNECTION = 'tracectrl.conn'; // { repo, token }
 /** Where Grid Ctrl looks for a tool that isn't in the repo yet. */
 const GRID_CTRL_INBOX = 'gridctrl.inbox';
 
+/** The same for Tool Profiles, the public library. It reads a tool once, then deletes it. */
+const TOOL_PROFILES_INBOX = 'toolprofiles.inbox';
+
 // Storage can be switched off or full. The page works without it, so these say so rather than throw.
 function write(key, text) {
   try {
@@ -43,3 +46,6 @@ export function onConnectionChange(callback) {
 
 /** Hands a trace to Grid Ctrl, which is on the same site. Returns false if it couldn't. */
 export const sendToGridCtrl = (recordText) => write(GRID_CTRL_INBOX, recordText);
+
+/** Hands a trace to Tool Profiles in the same way. Nothing is public until it's sent from there. */
+export const sendToToolProfiles = (recordText) => write(TOOL_PROFILES_INBOX, recordText);

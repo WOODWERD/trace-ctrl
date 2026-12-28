@@ -11,4 +11,16 @@ export { findAxis, mirror } from './symmetry.js';
 export { flatten } from './arcs.js';
 export { PATH_TOLERANCE, fitPath } from './fit.js';
 export { canFit, finish, size, sizeOfAll } from './shape.js';
-export { FORMAT, VERSION, dxf, escapeText, path, pathsOf, record, recordText, setRecord, svg } from './files.js';
+export {
+  FORMAT,
+  VERSION,
+  dxf,
+  escapeText,
+  path,
+  pathsOf,
+  record,
+  recordText,
+  setRecord,
+  shareable,
+  svg,
+} from './files.js';

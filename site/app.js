@@ -2,13 +2,14 @@
 // Trace Ctrl's page: opens photos, runs the tracer, answers every button and field, and saves.
 // state.js holds what the page knows, screens.js turns it into HTML and stage.js handles the photo itself.
 
-import { dxf, escapeText, pathsOf, readLength, recordText, repoError, slug, svg } from './core.js';
+import { dxf, escapeText, pathsOf, readLength, recordText, repoError, shareable, slug, svg } from './core.js';
 import { repoClient, tracesFromTree } from './github.js';
 import { focalLength35 } from './lens.js';
 import { draw, listenToStage } from './stage.js';
 import {
   GRID_CTRL,
   REFERENCES,
+  TOOL_PROFILES,
   connectScreen,
   libraryScreen,
   livePieces,
@@ -418,6 +419,11 @@ const actions = {
   bin() {
     if (store.sendToGridCtrl(recordText(currentRecord()))) window.open(`${GRID_CTRL}#inbox`, '_blank', 'noopener');
     else saveToolFile();
+  },
+  share() {
+    const text = recordText(shareable(currentRecord()));
+    if (store.sendToToolProfiles(text)) window.open(`${TOOL_PROFILES}#inbox`, '_blank', 'noopener');
+    else download(fileName('trace.json'), text, 'application/json');
   },
   json: saveToolFile,
   svg: () => download(fileName('svg'), svg(pathsOf(currentRecord()), savedName(), sizeInWords()), 'image/svg+xml'),

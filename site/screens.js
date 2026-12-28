@@ -27,6 +27,9 @@ import {
 /** Grid Ctrl, on this same site. If it's empty, its links are hidden and the tool file is still there to save. */
 export const GRID_CTRL = '../grid-ctrl/';
 
+/** Tool Profiles, the public library, also on this site. */
+export const TOOL_PROFILES = '../tool-profiles/';
+
 /** Flat things people have under a tool: a name, and a size in mm where it's known. */
 export const REFERENCES = {
   mat: { name: 'Mat squares', w: 0, h: 0 },
@@ -658,12 +661,15 @@ function saveChoices() {
   const binAbout = GRID_CTRL
     ? `Opens ${isSet() ? 'these tools' : 'this tool'} in Grid Ctrl. Choose the box there, and it gives you the file to print. The tool file is a copy to keep.`
     : 'This file is made for the bin maker. It carries the outline, name, sizes and thickness.';
+  const shareAbout = isSized()
+    ? `Opens ${isSet() ? 'the set in Tool Profiles, where you choose one tool' : 'this tool in Tool Profiles'}. What you share there is public, under CC BY-SA 4.0, and needs a free GitHub account. Your photo and where you keep it aren't sent.`
+    : 'Set the size first. The public library only takes tools at their true size.';
   return `${repoMessage(isReady)}
     <div class="ways">
     ${saveChoice('Keep it in my repo', 'Your own private library of tools.', repoButton(isReady))}
     ${saveChoice('Make a Gridfinity bin', binAbout, (GRID_CTRL ? textButton({ action: 'bin', label: 'Make a bin', kind: 'pri', isDisabled: !isReady }) : '') + button('json', 'Save tool file'))}
     ${saveChoice('Use it in other software', 'A true-size outline for CAD, a laser or a cutter.', button('svg', 'SVG') + button('dxf', 'DXF'))}
-    <div class="way off"><div><b>Share with the community</b><span class="small">A public library of tool outlines anyone can use and improve, with credit. Shared outlines will be CC BY-SA 4.0. Yours stay private unless you share them.</span></div><div class="row"><span class="soon">Not open yet</span></div></div>
+    ${saveChoice('Share with the community', shareAbout, button('share', 'Share'))}
     </div>${isSized() && !hasName ? `<p class="small">Name the ${isSet() ? 'set' : 'tool'} to turn these on.</p>` : ''}`;
 }
 

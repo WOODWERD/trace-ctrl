@@ -5,7 +5,7 @@ import { circleOf, flatten } from './arcs.js';
 import { sizeOfAll } from './shape.js';
 import { slug } from './text.js';
 
-export const VERSION = 'x0.0.2';
+export const VERSION = 'x0.0.3';
 
 /** The version of trace.json's layout. Grid Ctrl reads these files, so a change here needs one there. */
 export const FORMAT = 1;
@@ -131,6 +131,9 @@ export function setRecord({ name, home = '', tools, setScale, scale, squared, ed
     }),
   };
 }
+
+/** The record to share with other people: everything but where the tool is kept. */
+export const shareable = ({ home, ...rest }) => rest;
 
 /** The outlines in a record, one for a tool or several for a set, with arcs if it has them. */
 export const pathsOf = (trace) =>
