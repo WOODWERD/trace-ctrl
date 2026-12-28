@@ -3,7 +3,7 @@
 
 import { flatten, pathBounds } from './arcs.js';
 import { fitPath } from './fit.js';
-import { bounds, box, extent, simplify, squareUp, warp } from './geometry.js';
+import { bounds, extent, wayItRuns, simplify, squareUp, warp } from './geometry.js';
 
 /** How far, in mm, a point may sit from the traced edge once the spare points are gone, before the path is fitted. */
 const POINT_TOLERANCE = 0.05;
@@ -20,13 +20,46 @@ function boxAlong(points, [start, end]) {
   return along >= across ? { length: along, width: across, angle } : null;
 }
 
-/** The turn that stands the length upright, keeping whichever end is already nearer the top at the top. */
-function uprightTurn(angle) {
-  const turn = -Math.PI / 2 - angle;
-  const wrapped = Math.atan2(Math.sin(turn), Math.cos(turn));
-  if (wrapped > Math.PI / 2) return wrapped - Math.PI;
-  if (wrapped <= -Math.PI / 2) return wrapped + Math.PI;
-  return wrapped;
+/** Brings an angle to within half a turn of zero. */
+const wrap = (angle) => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+/** Anything rounder than this doesn't clearly run one way. */
+const LONG_FROM = 1.3;
+
+/** How far a tool leans from straight up or straight across, in radians, or 0 if it's too round to tell. */
+function leanOf(points) {
+  const { angle, elongation } = wayItRuns(points);
+  const quarter = Math.PI / 2;
+  return elongation > LONG_FROM ? angle - Math.round(angle / quarter) * quarter : 0;
+}
+
+/** The box that a tool is measured in: along the way it runs, or square to the screen once that's been set by hand. */
+function boxAlongTool(points, screenTurn, isStraightened) {
+  const onScreen = points.map(([x, y]) => [
+    x * Math.cos(screenTurn) - y * Math.sin(screenTurn),
+    x * Math.sin(screenTurn) + y * Math.cos(screenTurn),
+  ]);
+  const angle = (isStraightened ? 0 : leanOf(onScreen)) - screenTurn;
+  const { along, across } = extent(points, angle);
+  if (along >= across) return { length: along, width: across, angle };
+  return { length: across, width: along, angle: angle + Math.PI / 2 };
+}
+
+/** The turn that stands the length upright, keeping whichever end is nearer the top on screen at the top. */
+function uprightTurn(angle, screenTurn) {
+  const fromScreen = wrap(-Math.PI / 2 - angle - screenTurn);
+  if (fromScreen > Math.PI / 2) return fromScreen + screenTurn - Math.PI;
+  if (fromScreen <= -Math.PI / 2) return fromScreen + screenTurn + Math.PI;
+  return fromScreen + screenTurn;
+}
+
+/** How far to turn what's been laid flat so that it's the way up it is on screen, with the photo turned by viewAngle. */
+function turnToScreen(viewAngle, ref, toFlat) {
+  if (!ref) return viewAngle;
+  const middle = [0, 1].map((axis) => ref.corners.reduce((sum, corner) => sum + corner[axis], 0) / 4);
+  const above = [middle[0] - Math.sin(viewAngle), middle[1] - Math.cos(viewAngle)]; // one pixel up on screen
+  const [from, to] = [middle, above].map(toFlat);
+  return wrap(-Math.PI / 2 - Math.atan2(to[1] - from[1], to[0] - from[0]));
 }
 
 /**
@@ -36,6 +69,8 @@ function uprightTurn(angle) {
  * ref: { corners, w, h }, a flat rectangle under the tool, with its size in mm.
  * axis: [a, b], a centerline to stand the tool on. If both sides match across it, they still do in the fitted path.
  * givenScale: what to multiply by when there's no length, from another tool in the same photo.
+ * viewAngle: how far the photo is turned on screen, clockwise in radians. It decides which end is up, and with
+ * isStraightened, which says that the person set that angle, exactly how the outline stands.
  * One of length, width, ref and givenScale is needed. The length sets the scale, and a width alone will do. Given both, `off` says
  * how far the traced width is from the measured one, and the outline is only stretched to match when `fit` asks for it.
  * tolerance: how far, in mm, the path may stray from the traced edge. isQuick skips fitting and gives the edge as it is.
@@ -52,6 +87,8 @@ export function finish(
     givenScale = null,
     axis = null,
     tolerance,
+    viewAngle = 0,
+    isStraightened = false,
     isQuick = false,
   } = {},
 ) {
@@ -61,7 +98,8 @@ export function finish(
   const flat = pixels.map(toFlat);
   const flatAxis = axis?.map(toFlat);
   const axisBox = axis && boxAlong(flat, flatAxis);
-  const toolBox = axisBox || box(flat);
+  const screenTurn = turnToScreen(viewAngle, ref, toFlat);
+  const toolBox = axisBox || boxAlongTool(flat, screenTurn, isStraightened);
 
   let scale = 1;
   if (length) scale = length / toolBox.length;
@@ -70,7 +108,7 @@ export function finish(
   const off = width ? (toolBox.width * scale) / width - 1 : null;
   const stretch = fit && canFit(off) ? 1 / (1 + off) : 1;
 
-  const turn = uprightTurn(toolBox.angle);
+  const turn = uprightTurn(toolBox.angle, screenTurn);
   const cos = Math.cos(turn);
   const sin = Math.sin(turn);
   const stand = ([x, y]) => [(x * cos - y * sin) * scale * stretch, (x * sin + y * cos) * scale];
@@ -106,14 +144,22 @@ export function finish(
     flat: ref ? round(toolBox.length, 1) : null, // the length as the flat rectangle alone gives it
     scale,
     toPhoto: (point) => toPhoto(backToFlat(point)),
-    /** The path as the tool lay in the photo, for a set: the tool at its own size, its middle to the set's scale. */
+    /**
+     * The path as the tool lay on screen, for a set: the tool at its own size, its middle to the set's scale. On a flat
+     * rectangle it's turned by whole quarters, so that a set stays square to the paper.
+     */
     asItLay(setScale) {
       const [right, low] = size(path);
       const middle = [right / 2, low / 2];
-      const [middleX, middleY] = backToFlat(middle).map((value) => value * setScale);
+      const quarter = Math.PI / 2;
+      const setTurn = ref ? Math.round(screenTurn / quarter) * quarter : screenTurn;
+      const [setCos, setSin] = [Math.cos(setTurn), Math.sin(setTurn)];
+      const [flatX, flatY] = backToFlat(middle).map((value) => value * setScale);
+      const [middleX, middleY] = [flatX * setCos - flatY * setSin, flatX * setSin + flatY * setCos];
+      const [layCos, laySin] = [Math.cos(setTurn - turn), Math.sin(setTurn - turn)];
       return path.map(([x, y, bulge]) => {
         const [dx, dy] = [x - middle[0], y - middle[1]];
-        return [middleX + dx * cos + dy * sin, middleY + dy * cos - dx * sin, bulge];
+        return [middleX + dx * layCos - dy * laySin, middleY + dx * laySin + dy * layCos, bulge];
       });
     },
   };

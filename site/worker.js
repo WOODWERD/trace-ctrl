@@ -2,14 +2,17 @@
 // The tracer: finds the tool in a photo, on this device. The photo never leaves the page.
 // finder.js does the looking. It runs here, beside the page, so the page stays quick meanwhile.
 //
-// Takes { id, bitmap, area, knownSheet, focalLength }, where area is a box around the one tool to look for and knownSheet
-// the photo sheet if it was found before. Answers with one of these, after any number of { id, step }:
-//   { id, tools, sheet, runsPastSheet }   each tool as { mask, area }, a GRID x GRID mask over that area of the photo
-//   { id, nothingFound, sheet }
+// First takes { id, find: 'sheet', bitmap, focalLength }, and answers { id, sheet }: the photo sheet, or null.
+// Then takes { id, find: 'tools', bitmap, area, crop, sheet }, where area is a box around the one tool to look for, and crop
+// the part of the photo to look in for all of them. Answers with one of these, after any number of { id, step }:
+//   { id, tools, runsPastSheet }   each tool as { key, mask, area }, a GRID x GRID mask over that area of the photo
+//   { id, nothingFound }
+// And { id, find: 'edge', key, shadow, isQuick } goes over one of those again, with the line between shadow and tool moved. Answers
+// { id, key, shadow, mask }, with null for the mask if there's no tool left.
 //   { id, error }
 
 import { GRID } from './core.js';
-import { CLOSE_UP_SIZE, FIRST_LOOK_SIZE, MOST_ENLARGED, findTools, traceEdge } from './finder.js';
+import { CLOSE_UP_SIZE, FIRST_LOOK_SIZE, MOST_ENLARGED, findTools, prepareCloseUp, traceEdge } from './finder.js';
 import { resize } from './raster.js';
 import { readSheet } from './sheet.js';
 
@@ -25,18 +28,29 @@ function pixelsOf(bitmap, area, longestSide, mostEnlarged = 1) {
   return context.getImageData(0, 0, width, height);
 }
 
-/** Finds the printed photo sheet and the area it covers, marks and all, or null. */
-function findSheet(bitmap, focalLength) {
-  const { width, height } = bitmap;
-  const sheet = readSheet(pixelsOf(bitmap, { x: 0, y: 0, w: width, h: height }, Infinity), { focalLength });
-  if (!sheet) return null;
+const wholeOf = ({ width, height }) => ({ x: 0, y: 0, w: width, h: height });
+
+/** Finds the printed photo sheet, or null. */
+function findSheet({ id, bitmap, focalLength }) {
+  postMessage({ id, step: 'sheet' });
+  traced.clear(); // it's another photo
+  ready = null;
+  try {
+    return { id, sheet: readSheet(pixelsOf(bitmap, wholeOf(bitmap), Infinity), { focalLength }) ?? null };
+  } catch (problem) {
+    console.warn('The photo sheet could not be read', problem); // the tool can still be traced without it
+    return { id, sheet: null };
+  }
+}
+
+/** The part of the photo that the sheet covers, marks and all. */
+function areaOfSheet(sheet, { width, height }) {
   const points = [...sheet.corners, ...sheet.marks.flatMap((mark) => mark.corners)];
   const xs = points.map(([x]) => x);
   const ys = points.map(([, y]) => y);
   const x = Math.max(0, Math.min(...xs));
   const y = Math.max(0, Math.min(...ys));
-  const area = { x, y, w: Math.min(width, Math.max(...xs)) - x, h: Math.min(height, Math.max(...ys)) - y };
-  return { sheet, area };
+  return { x, y, w: Math.min(width, Math.max(...xs)) - x, h: Math.min(height, Math.max(...ys)) - y };
 }
 
 /** Close up on what was found, with a little room around it, in the first look's cells. */
@@ -57,23 +71,19 @@ function isWithinSheet({ x, y, w, h }, { corners, marks }) {
   return x >= Math.min(...xs) && y >= Math.min(...ys) && x + w <= Math.max(...xs) && y + h <= Math.max(...ys);
 }
 
-function trace({ id, bitmap, area, knownSheet, focalLength }) {
-  let lookIn = area ?? { x: 0, y: 0, w: bitmap.width, h: bitmap.height };
-  let sheet = area && knownSheet && isWithinSheet(area, knownSheet) ? knownSheet : null;
-  if (!area) {
-    postMessage({ id, step: 'sheet' });
-    let found = null;
-    try {
-      found = findSheet(bitmap, focalLength);
-    } catch (problem) {
-      console.warn('The photo sheet could not be read', problem); // the tool can still be traced without it
-    }
-    if (found) {
-      // Look only inside the sheet: over the whole photo, the paper itself would stand out from the bench
-      sheet = found.sheet;
-      lookIn = found.area;
-    }
-  }
+/** Whether a tool that was found, in the cells of what was looked in, has its middle in the crop. */
+function isInCrop({ x0, y0, x1, y1, width, height }, lookIn, crop) {
+  const x = lookIn.x + (((x0 + x1) / 2) * lookIn.w) / width;
+  const y = lookIn.y + (((y0 + y1) / 2) * lookIn.h) / height;
+  return x >= crop.x && x <= crop.x + crop.w && y >= crop.y && y <= crop.y + crop.h;
+}
+
+function trace({ id, bitmap, area, crop, sheet: knownSheet }) {
+  const sheet = knownSheet && (!area || isWithinSheet(area, knownSheet)) ? knownSheet : null;
+  let lookIn = area ?? crop ?? wholeOf(bitmap);
+  // Look only inside the sheet: over the whole photo, the paper itself would stand out from the bench. A crop doesn't make
+  // that any smaller, as the finder goes by how much of the picture is paper
+  if (sheet && !area) lookIn = areaOfSheet(sheet, bitmap);
 
   postMessage({ id, step: 'find' });
   const firstLook = pixelsOf(bitmap, lookIn, FIRST_LOOK_SIZE);
@@ -82,20 +92,28 @@ function trace({ id, bitmap, area, knownSheet, focalLength }) {
     ((y - lookIn.y) * firstLook.height) / lookIn.h,
   ];
   const sheetMarks = sheet && sheet.marks.map(({ corners }) => corners.map(toFirstLook));
-  const found = findTools(firstLook, sheetMarks, area ? 1 : undefined);
+  const all = findTools(firstLook, sheetMarks, area ? 1 : undefined);
+  const found = sheet && crop && !area ? all.filter((tool) => isInCrop(tool, lookIn, crop)) : all;
 
   const tools = [];
   found.forEach((tool, i) => {
     postMessage({ id, step: 'edge', tool: i + 1, count: found.length });
-    const traced = closeUpTrace(bitmap, tool, lookIn);
-    if (traced) tools.push(traced);
+    const key = `${id}-${i}`;
+    traced.set(key, { bitmap, tool, lookIn });
+    const mask = maskOf(key);
+    if (mask) tools.push({ key, mask, area: ready.area });
   });
-  if (!tools.length) return { id, nothingFound: true, sheet };
-  return { id, tools, sheet, runsPastSheet: sheet !== null && !area && found.some(touchesEdge) };
+  if (!tools.length) return { id, nothingFound: true };
+  return { id, tools, runsPastSheet: sheet !== null && !area && found.some(touchesEdge) };
 }
 
-/** Goes over one tool close up. Returns { mask, area }, or null. */
-function closeUpTrace(bitmap, tool, lookIn) {
+/** Where each tool so far was found, by its key, and the last one gone over, ready to be gone over again. */
+const traced = new Map();
+let ready = null;
+
+/** A tool's close-up, ready for the tracer: { key, area, closeUp }. */
+function getReady(key) {
+  const { bitmap, tool, lookIn } = traced.get(key);
   const closeUp = closeUpOf(tool);
   const cellWidth = lookIn.w / tool.width;
   const cellHeight = lookIn.h / tool.height;
@@ -106,24 +124,30 @@ function closeUpTrace(bitmap, tool, lookIn) {
     h: closeUp.h * cellHeight,
   };
   const image = pixelsOf(bitmap, area, CLOSE_UP_SIZE, MOST_ENLARGED);
-  const cover = traceEdge(image, tool, closeUp);
-  if (!cover) return null;
-  const { width, height } = image;
-  const mask = resize(
-    { values: cover, width, height },
-    { x: 0, y: 0, w: width, h: height },
-    { width: GRID, height: GRID },
-  );
-  return { mask, area };
+  return { key, area, closeUp: prepareCloseUp(image, tool, closeUp) };
 }
+
+/** Traces one tool close up, as a GRID x GRID mask, or null. */
+function maskOf(key, options) {
+  if (ready?.key !== key) ready = getReady(key);
+  const { width, height } = ready.closeUp.image;
+  const values = traceEdge(ready.closeUp, options);
+  return (
+    values && resize({ values, width, height }, { x: 0, y: 0, w: width, h: height }, { width: GRID, height: GRID })
+  );
+}
+
+const finders = {
+  sheet: findSheet,
+  tools: trace,
+  edge: ({ id, key, ...options }) => ({ id, key, ...options, mask: maskOf(key, options) }),
+};
 
 onmessage = ({ data }) => {
   try {
-    const answer = trace(data);
-    postMessage(
-      answer,
-      (answer.tools ?? []).map(({ mask }) => mask.buffer),
-    );
+    const answer = finders[data.find](data);
+    const masks = [answer, ...(answer.tools ?? [])].map(({ mask }) => mask?.buffer);
+    postMessage(answer, masks.filter(Boolean));
   } catch (problem) {
     postMessage({ id: data.id, error: `Tracing stopped: ${problem.message}` });
   }

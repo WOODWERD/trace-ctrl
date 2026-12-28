@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { findTools, traceEdge } from '../site/finder.js';
+import { findTools, prepareCloseUp, traceEdge } from '../site/finder.js';
 
 const WIDTH = 300;
 const HEIGHT = 400;
@@ -32,11 +32,11 @@ function photo(colorAt) {
 }
 
 /** How much the traced tool and the bar have in common: 1 is a perfect match. */
-function matchWithBar(image, sheetMarks = null) {
+function matchWithBar(image, sheetMarks = null, options = {}) {
   const [found, ...others] = findTools(image, sheetMarks);
   assert.ok(found, 'something was found');
   assert.equal(others.length, 0, 'and only one');
-  const cover = traceEdge(image, found, { x: 0, y: 0, w: WIDTH, h: HEIGHT });
+  const cover = traceEdge(prepareCloseUp(image, found, { x: 0, y: 0, w: WIDTH, h: HEIGHT }), options);
   let both = 0;
   let either = 0;
   cover.forEach((value, i) => {
@@ -97,6 +97,16 @@ test('a dim photo of a tool on paper traces the same', () => {
     [],
   );
   assert.ok(match > 0.95, `match ${match}`);
+});
+
+test('the shadow control takes a shadow out that was traced, and leaves the tool alone', () => {
+  // Half in the shade, with an edge nearly as steep as a tool's
+  const shade = (x, y) => 1 - 0.55 / (1 + Math.exp((Math.hypot(x - 125, y - 210) - 48) / 1.5));
+  const image = photo((x, y) => (isBar(x, y) ? [170, 40, 35] : lighter(paper, shade(x, y))));
+  const matches = [-1, 0, 0.5, 1].map((shadow) => matchWithBar(image, [], { shadow }));
+  assert.ok(matches[0] < 0.85, `all the way down the shadow counts as tool: ${matches}`);
+  assert.ok(matches[2] > 0.95 && matches[3] > 0.95, `further up it doesn't: ${matches}`);
+  assert.ok(matchWithBar(image, [], { shadow: 0.5, isQuick: true }) > 0.93, 'nor while the slider moves');
 });
 
 test("the sheet's corner marks and print are not taken for the tool", () => {

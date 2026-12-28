@@ -4,7 +4,7 @@
 
 export { readLength, repoError, slug } from './text.js';
 export { GRID, dab, outline } from './mask.js';
-export { area, box, hull, simplify, smooth, squareUp, warp } from './geometry.js';
+export { area, bounds, simplify, smooth, squareUp, warp } from './geometry.js';
 export { bridge } from './bridge.js';
 export { tidy } from './tidy.js';
 export { findAxis, mirror } from './symmetry.js';

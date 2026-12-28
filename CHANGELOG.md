@@ -1,5 +1,18 @@
 # Changelog
 
+## x0.0.5, 2026-12-28
+
+- A new photo opens on its own step first, with Turn left, Turn right, Straighten and Crop. Then you trace it.
+- A photo on the photo sheet turns itself, so the sheet's top is up.
+- Turn and Straighten are there while you clean up and in the Symmetry step, too.
+- A tool stands the way it runs, not the way the smallest box fits around it. Scissors used to come out tipped, and a typed
+  length was then measured at a slant and made them too big.
+- The photo straightens itself to the tool, and what you see is what comes out. Straighten it by hand and that counts.
+- Clean up has a Shadow slider. It starts where the page itself drew the line between shadow and tool. Move it right to
+  leave more shadow out, or left to keep more of the tool. What you painted with Add and Erase stays.
+- Symmetry has a clear off choice with no centerline in the way, and a tool whose sides don't match is marked asymmetric.
+- The finished outline, a saved photo and a set all come out the way up you see them.
+
 ## x0.0.4, 2026-12-27
 
 - The All WOODWERD tools menu lists Know Tools, guides to using hand tools correctly.

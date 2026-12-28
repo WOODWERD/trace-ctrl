@@ -4,7 +4,7 @@
 // findTools takes a first look at a small copy of the photo. traceEdge then goes over a close-up, learns which colors
 // are the tool's and which aren't, and places the edge between the cells.
 
-import { findPrint, findRaised, followCrest } from './flood.js';
+import { findPrint, findRaised, floodPaper, followCrest } from './flood.js';
 import {
   blur,
   closeOpenings,
@@ -124,7 +124,7 @@ export function findTools(image, sheetMarks = null, most = MOST_TOOLS) {
   if (sheetMarks) {
     const isFlat = printOn(look, thin);
     for (const corners of sheetMarks) coverMark(isFlat, corners, width, height);
-    isTool = findRaised(image, { isFlat, isSure: tooDarkForPaper(look) }, thin).mask;
+    isTool = findRaised(floodPaper(image, { isFlat, isSure: tooDarkForPaper(look) }), thin).mask;
   } else {
     const steps = unlikeSurface(surface, look, image).map((value) => Math.min(value, MOST_UNLIKE));
     isTool = removeThin(steps, width, height, thin).map((value) => (value > TOOL_STEPS ? 1 : 0));
@@ -180,6 +180,10 @@ const GUESS_REACH = 25;
 /** And on paper, where the first look is closer. */
 const PAPER_REACH = 10;
 
+/** Off the paper, what the shadow control does at its end: how many times as unlike the surface, and what odds, it takes. */
+const SHADOW_STEPS = 1.8;
+const SHADOW_ODDS = 1.5;
+
 /** How often to learn the colors and look again, and how much a cell's color and its neighbors each count. */
 const COLOR_ROUNDS = 3;
 const COLOR_WEIGHT = 4;
@@ -227,14 +231,17 @@ function spreadCounts(counts) {
 
 /**
  * Learns which colors are the tool's and which aren't from the cells there's no doubt about, and uses that to settle
- * the rest, such as a black handle beside its own hard shadow. Returns the tool as a mask, or null.
+ * the rest, such as a black handle beside its own hard shadow. The more `shadow`, the more it takes to be tool. Returns the
+ * tool as a mask, or null.
  */
-function sortByColor(image, guess, steps, thin) {
+function sortByColor(image, guess, steps, thin, shadow) {
   const { width, height } = image;
   const cells = width * height;
   const shades = shadesOf(image);
   const isNear = grow(guess, width, height, GUESS_REACH);
-  const known = Float32Array.from(steps, (value, i) => {
+  const stricter = SHADOW_STEPS ** shadow;
+  const known = Float32Array.from(steps, (step, i) => {
+    const value = step / stricter;
     if (!isNear[i] || value < SURELY_NOT) return 0;
     return value > SURELY_TOOL ? 1 : 0.5; // half means nobody knows yet
   });
@@ -262,7 +269,9 @@ function sortByColor(image, guess, steps, thin) {
 
     const rare = 2e-5; // so a color seen once doesn't settle anything
     const byColor = Float32Array.from(shades, (shade) => {
-      const odds = Math.log((toolCounts[shade] / toolCells + rare) / (otherCounts[shade] / otherCells + rare));
+      const odds =
+        -SHADOW_ODDS * shadow +
+        Math.log((toolCounts[shade] / toolCells + rare) / (otherCounts[shade] / otherCells + rare));
       return Math.max(-3, Math.min(3, odds));
     });
     const smoothed = blur(byColor, width, height, 2);
@@ -339,26 +348,35 @@ function settleEdge(image, mask, isLine) {
   return cover;
 }
 
-/** The tool on paper, by its edges, as a mask, or null. guess is what the first look found, stretched over the close-up. */
-function sortByEdges(image, guess, thin) {
+/** Floods the paper around the tool. guess is what the first look found, stretched over the close-up. */
+function floodAround(image, guess, thin) {
   const { width, height } = image;
   const look = lookOf(image);
   const isPrint = printOn(look, thin);
   const isNear = grow(guess, width, height, PAPER_REACH);
   const isClose = grow(guess, width, height, thin); // a thin dark line this close belongs to the tool
   const isFlat = isPrint.map((value, i) => (isNear[i] < 0.01 || (value && isClose[i] < 0.5) ? 1 : 0));
-  const marks = { isFlat, isSure: tooDarkForPaper(look), isGrayish: likePaperInShade(look, isFlat) };
-  const raised = findRaised(image, marks, thin);
+  return floodPaper(image, {
+    isFlat,
+    isSure: tooDarkForPaper(look),
+    isGrayish: likePaperInShade(look, isFlat),
+  });
+}
+
+/** The tool on paper, by its edges, as a mask, or null. */
+function sortByEdges(flood, thin, shadow) {
+  const { width, height } = flood;
+  const raised = findRaised(flood, thin, shadow);
   const joined = joinParts(raised.mask, width, height, 2 * thin);
   const whole = largestRegion(joined, width, height, Infinity);
   return whole && followCrest({ ...raised, mask: whole }, width, height);
 }
 
 /**
- * Goes over a close-up of what findTools found. area is where the close-up lies on the first picture, in its cells.
- * Returns how much of each cell the tool covers, from 0 to 1, or null.
+ * Gets a close-up of what findTools found ready for traceEdge, which can then go over it again and again. area is where the
+ * close-up lies on the first picture, in its cells.
  */
-export function traceEdge(image, found, area) {
+export function prepareCloseUp(image, found, area) {
   const { width, height } = image;
   const stretch = (values) => resize({ values, width: found.width, height: found.height }, area, image);
   const steps = unlikeSurface(found.surface.map(stretch), lookOf(image), image);
@@ -381,9 +399,20 @@ export function traceEdge(image, found, area) {
   );
 
   const guess = fillHoles(isSolid, width, height, BIGGEST_HOLE * width * height);
-  const mask = found.isOnSheet ? sortByEdges(image, stretch(found.mask), thin) : sortByColor(image, guess, steps, thin);
+  const flood = found.isOnSheet ? floodAround(image, stretch(found.mask), thin) : null;
+  return { image, flood, guess, steps, isLine, thin };
+}
+
+/**
+ * Traces the edge in a close-up. `shadow` is from -1, where doubtful places count as tool, to 1, where they count as shadow.
+ * isQuick is for keeping up with the slider: the edge then runs from cell to cell. Returns how much of each cell the tool
+ * covers, from 0 to 1, or null.
+ */
+export function traceEdge({ image, flood, guess, steps, isLine, thin }, { shadow = 0, isQuick = false } = {}) {
+  const { width, height } = image;
+  const mask = flood ? sortByEdges(flood, thin, shadow) : sortByColor(image, guess, steps, thin, shadow);
   if (!mask) return null;
-  const settled = settleEdge(image, mask, isLine);
+  const settled = isQuick ? Float32Array.from(mask) : settleEdge(image, mask, isLine);
   const cover = removeThin(settled, width, height, Math.max(1, Math.round(thin / 2)));
   // A pocket has to be clear all the way under the tool, so the tool counts as solid
   const slit = Math.round(Math.max(width, height) * SLIT_SHARE);

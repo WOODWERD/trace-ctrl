@@ -7,7 +7,17 @@ import fs from 'node:fs';
 import { after, before, test } from 'node:test';
 
 import { LENS, takePhoto } from '../helpers/camera.mjs';
-import { REPO, TOKEN, fakeGitHub, photoOfTool, photoOnSheet, startBrowser, startSite } from './helpers.mjs';
+import {
+  REPO,
+  TOKEN,
+  fakeGitHub,
+  photoOfScissors,
+  photoOfTool,
+  photoOnSheet,
+  sideways,
+  startBrowser,
+  startSite,
+} from './helpers.mjs';
 
 const COMPUTER = { viewport: { width: 1100, height: 1000 } };
 const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
@@ -42,8 +52,15 @@ const field = (page, name) => page.locator(`[data-in="${name}"]`);
 const button = (page, action, value) =>
   page.locator(`[data-act="${action}"]${value === undefined ? '' : `[data-v="${value}"]`}`).first();
 
-async function traceTool(page, photo) {
+/** Opens a photo and waits for its own step, where it can be turned. */
+async function openPhoto(page, photo) {
   await field(page, 'photo').setInputFiles(photo ?? (await photoOfTool(page)));
+  await field(page, 'tilt').waitFor({ timeout: TRACING_TIME });
+}
+
+async function traceTool(page, photo) {
+  await openPhoto(page, photo);
+  await button(page, 'go', 'clean').click();
   await field(page, 'length').waitFor({ timeout: TRACING_TIME });
 }
 
@@ -163,7 +180,8 @@ test('a thick tool is made smaller, and a typed length still wins', async (t) =>
 test('several tools in one photo go into one file, each where it lay', async (t) => {
   const page = await openPage(t);
   const lengths = [120, 160, 140];
-  await field(page, 'photo').setInputFiles(await toolsOnSheet(page, lengths));
+  await openPhoto(page, await toolsOnSheet(page, lengths));
+  await button(page, 'go', 'clean').click();
   await page.locator('.set-row').nth(2).waitFor({ timeout: TRACING_TIME });
   await fill(page, { setName: 'Wrenches' });
   await page.locator('[data-in="name"][data-i="1"]').fill('Big one');
@@ -181,6 +199,172 @@ test('several tools in one photo go into one file, each where it lay', async (t)
   await button(page, 'tool', '0').click();
   await button(page, 'remove').click();
   assert.equal(await page.locator('.set-row').count(), 2);
+});
+
+/** How the photo is shown: 'tall' or 'wide'. */
+const shapeOfView = async (page) => {
+  const { width, height } = await page.locator('#view').boundingBox();
+  return height > width ? 'tall' : 'wide';
+};
+
+/** Whether the wider end of a saved tool is at the top. The wrench's own top end is 25 across to the other's 20. */
+function topIsBigger({ outline, length }) {
+  const widthAt = (from, to) => {
+    const across = outline.filter(([, y]) => y >= from * length && y <= to * length).map(([x]) => x);
+    return Math.max(...across) - Math.min(...across);
+  };
+  return widthAt(0, 0.25) > widthAt(0.75, 1);
+}
+
+test('a sideways photo of the sheet turns upright, and turning it keeps the size and the points', async (t) => {
+  const page = await openPage(t);
+  const photo = await toolsOnSheet(page, [160]);
+  await openPhoto(page, await sideways(page, photo, takePhoto({ distance: 600, tilt: 0 }).image));
+  assert.equal(await shapeOfView(page), 'tall', 'the sheet is up');
+  await button(page, 'go', 'clean').click();
+  await field(page, 'length').waitFor({ timeout: TRACING_TIME });
+  assert.equal(await shapeOfView(page), 'tall', 'the wrench stands');
+  await fill(page, { name: 'Wrench' });
+  const saved = async () => JSON.parse((await download(page, 'json')).text);
+  const upright = await saved();
+  assert.ok(Math.abs(upright.length - 160) < 1, `length ${upright.length}`);
+  assert.ok(topIsBigger(upright));
+
+  await button(page, 'turn', '90').click();
+  assert.equal(await shapeOfView(page), 'wide');
+  await button(page, 'turn', '90').click();
+  const over = await saved();
+  assert.deepEqual([over.length, over.width], [upright.length, upright.width]);
+  assert.ok(!topIsBigger(over), 'the outline comes out the way up it is on screen');
+});
+
+test('painting still lands under the pointer on a turned and straightened photo', async (t) => {
+  const page = await openPage(t);
+  await openPhoto(page);
+  await button(page, 'turn', '-90').click();
+  await field(page, 'tilt').fill('20');
+  await button(page, 'go', 'clean').click();
+  await field(page, 'length').waitFor({ timeout: TRACING_TIME });
+  await fill(page, { length: '200', name: 'Wrench' });
+  const saved = async () => JSON.parse((await download(page, 'json')).text);
+  const whole = await saved();
+  assert.ok(topIsBigger(whole));
+
+  // On its left side and 20 degrees down, the bigger end is at the upper left. Erase it all
+  await button(page, 'go', 'clean').click();
+  await button(page, 'mode', 'erase').click();
+  await field(page, 'brush').fill('80');
+  const view = page.locator('#view');
+  await view.scrollIntoViewIfNeeded();
+  const box = await view.boundingBox();
+  const angle = ((-90 + 20) * Math.PI) / 180;
+  const reach = (box.width / 1250) * 375; // about, from the middle of the wrench to the middle of its top end
+  const end = [box.x + box.width / 2 + Math.sin(angle) * reach, box.y + box.height / 2 - Math.cos(angle) * reach];
+  await page.mouse.move(end[0] - 70, end[1] - 70);
+  await page.mouse.down();
+  for (let i = -70; i <= 70; i += 35) {
+    await page.mouse.move(end[0] - 70, end[1] + i);
+    await page.mouse.move(end[0] + 70, end[1] + i, { steps: 4 });
+  }
+  await page.mouse.up();
+  await button(page, 'go', 'save').click();
+  assert.ok(!topIsBigger(await saved()), 'the bigger end is gone');
+});
+
+test('scissors stay vertical in the size drawing, and symmetry is off for them', async (t) => {
+  const page = await openPage(t, PHONE);
+  await traceTool(page, await photoOfScissors(page, 4));
+  await fill(page, { length: '164', name: 'Scissors' });
+  const saved = async () => JSON.parse((await download(page, 'json')).text);
+  /** How far across the tip of the blade is, as a share of the width. */
+  const tipAt = ({ outline, width }) => outline.reduce((best, point) => (point[1] < best[1] ? point : best))[0] / width;
+  const asTraced = await saved();
+  assert.ok(Math.abs(tipAt(asTraced) - 0.58) < 0.1, `tip at ${tipAt(asTraced)}`);
+  const tilt = Number(await field(page, 'tilt').inputValue());
+  assert.ok(Math.abs(tilt + 4) < 2, `the photo turned ${tilt} degrees to match`);
+
+  const steps = page.locator('#steps');
+  assert.match(await steps.innerHTML(), /Off, asymmetric/);
+  await page.getByRole('button', { name: 'Next: Size' }).waitFor();
+  await button(page, 'go', 'sym').click();
+  assert.equal(await button(page, 'keep', 'off').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#gap').innerText(), /looks asymmetric/);
+  assert.deepEqual((await saved()).outline, asTraced.outline, 'looking changes nothing');
+
+  await field(page, 'tilt').fill('20');
+  const tilted = await saved();
+  assert.ok(tipAt(tilted) > 0.75, 'set by hand, it comes out the way it is shown');
+  await button(page, 'autoTilt').click();
+  assert.ok(Math.abs((await saved()).width - asTraced.width) < 0.3);
+
+  await button(page, 'keep', '0').click();
+  assert.match(await steps.innerHTML(), /On, average/);
+  await button(page, 'keep', 'off').click();
+  assert.match(await steps.innerHTML(), /Off, asymmetric/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+});
+
+test('the shadow slider traces again, keeps what was painted, and can be undone', async (t) => {
+  const page = await openPage(t, PHONE);
+  await traceTool(page, await photoOfScissors(page, 0));
+  /** What the page knows: the setting, how many cells count as tool, and whether the middle of the handles does. */
+  const now = () =>
+    page.evaluate(async () => {
+      const { state } = await import('./state.js');
+      const size = Math.sqrt(state.mask.length);
+      const middle = state.mask[Math.round(size * 0.7) * size + size / 2];
+      return { shadow: state.shadow, cells: state.mask.filter((value) => value > 0.5).length, middle };
+    });
+  const isTracedAgain = (cells) =>
+    page.waitForFunction(async (before) => {
+      const { state } = await import('./state.js');
+      return state.traced !== state.mask && state.mask.filter((value) => value > 0.5).length !== before;
+    }, cells);
+
+  assert.equal(await page.locator('#shadow').innerText(), 'Auto');
+  await button(page, 'mode', 'erase').click();
+  await page.locator('#view').scrollIntoViewIfNeeded();
+  const { x, y, width, height } = await page.locator('#view').boundingBox();
+  await page.mouse.click(x + width / 2, y + height * 0.7);
+  const erased = await now();
+  assert.equal(erased.middle, 0);
+
+  await field(page, 'shadow').fill('-0.6');
+  await isTracedAgain(erased.cells);
+  await button(page, 'autoShadow').waitFor();
+  const slid = await now();
+  assert.equal(slid.shadow, -0.6);
+  assert.equal(slid.middle, 0, 'what was erased stays erased');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  await button(page, 'undo').click();
+  assert.deepEqual(await now(), erased);
+  await button(page, 'undo').click();
+  assert.ok((await now()).middle > 0.5);
+});
+
+test('a crop leaves out the tools outside it, and can be undone', async (t) => {
+  const page = await openPage(t, PHONE);
+  await openPhoto(page, await toolsOnSheet(page, [120, 160]));
+  await button(page, 'crop').click();
+  const view = page.locator('#view');
+  await view.scrollIntoViewIfNeeded();
+  const box = await view.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await shapeOfView(page), 'tall', 'only half of it shows');
+  await button(page, 'go', 'clean').click();
+  await fill(page, { name: 'Wrench' });
+  const record = JSON.parse((await download(page, 'json')).text);
+  assert.ok(Math.abs(record.length - 160) < 1, `length ${record.length}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+
+  await button(page, 'go', 'photo').click();
+  await button(page, 'uncrop').click();
+  await button(page, 'go', 'clean').click();
+  await page.locator('.set-row').nth(1).waitFor({ timeout: TRACING_TIME });
 });
 
 test('a rubber band painted over with Ignore leaves no bump', async (t) => {
@@ -263,7 +447,7 @@ test('a photo still opens if the page is drawn again while it is being chosen', 
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('#dropZone').click()]);
   await page.evaluate(() => dispatchEvent(new StorageEvent('storage', { key: 'tracectrl.conn' })));
   await chooser.setFiles(photo);
-  await field(page, 'length').waitFor({ timeout: TRACING_TIME });
+  await field(page, 'tilt').waitFor({ timeout: TRACING_TIME });
 });
 
 test('Make a bin hands the tool to Grid Ctrl', async (t) => {

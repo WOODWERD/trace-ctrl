@@ -138,6 +138,49 @@ async function photoFrom(page, width, height, draw, argument) {
   return { name: 'photo.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(base64, 'base64') };
 }
 
+/** Scissors on the same table, a little crooked. The blade is over the right-hand handle, and the left one is wider. */
+export const photoOfScissors = (page, lean) =>
+  photoFrom(
+    page,
+    1200,
+    1600,
+    `(context, lean) => {
+      context.fillStyle = '#d9d4cb';
+      context.fillRect(0, 0, 1200, 1600);
+      context.translate(600, 800);
+      context.rotate((lean * Math.PI) / 180);
+      context.scale(6, 6);
+      context.fillStyle = '#7a1f1c';
+      context.beginPath();
+      context.moveTo(5, -82);
+      context.quadraticCurveTo(16, -40, 18, 8);
+      context.bezierCurveTo(50, 30, 42, 62, 28, 78);
+      context.lineTo(16, 82);
+      context.lineTo(4, 62);
+      context.lineTo(-8, 78);
+      context.bezierCurveTo(-52, 70, -48, 20, -8, 6);
+      context.quadraticCurveTo(-8, -50, 5, -82);
+      context.fill();
+    }`,
+    lean,
+  );
+
+/** The same photo as a phone held sideways would take it, a quarter turn clockwise. */
+export function sideways(page, photo, { width, height }) {
+  return photoFrom(
+    page,
+    height,
+    width,
+    `async (context, base64) => {
+      const image = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + base64)).blob());
+      context.translate(${height}, 0);
+      context.rotate(Math.PI / 2);
+      context.drawImage(image, 0, 0);
+    }`,
+    photo.buffer.toString('base64'),
+  );
+}
+
 /** Draws a dark wrench, `length` long and a quarter as wide, standing upright. Runs in the page. */
 function drawTool(context, { x, y, length }) {
   const unit = length / 200;

@@ -25,7 +25,7 @@ For Gridfinity bins, shadow boards and foam inserts.
 ## How to use it
 
 1. Lay one tool flat on a plain surface, or one or more on the photo sheet with a finger's width between them. Put it on the floor, hold the phone flat at belly height straight above it, and zoom in until it fills the picture.
-2. Open the photo. The outline appears by itself.
+2. Open the photo. Turn, straighten or crop it if you like, then trace it. None of that changes the size.
 3. Touch up the edge if it needs it.
 4. Type the length, width and thickness.
 5. Name the tool, then save it, download it or make a bin.
@@ -74,6 +74,7 @@ Then open <http://localhost:8150>.
 | `site/app.js`                  | The page: opening photos, buttons, fields and saving.            |
 | `site/state.js`                | Everything the page knows, and what follows from it.             |
 | `site/screens.js`, `stage.js`  | What the page shows, and the photo you draw on.                  |
+| `site/view.js`                 | The photo turned, straightened and cropped on screen.            |
 | `site/github.js`               | The only file that talks to GitHub.                              |
 | `site/store.js`                | What is kept on this device.                                     |
 | `site/vendor/`                 | The marker reader, included so the page needs no other server.   |

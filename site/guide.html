@@ -301,7 +301,7 @@
         <div class="brand">
           <h1>Trace Ctrl</h1>
           <span class="by">A photo in, a true-size outline out</span>
-          <span class="by mono">· x0.0.4</span>
+          <span class="by mono">· x0.0.5</span>
         </div>
         <div class="leds">
           <span id="leds" class="leds" aria-live="polite"></span>
@@ -362,6 +362,12 @@
               height.
             </p>
             <p>
+              The photo opens on its own step first. Turn it so the tool stands the way you like to look at it. On the
+              photo sheet, the sheet's top is already up. Straighten sets a tool that lies at a slant upright, and Crop
+              leaves out what you don't want traced. None of these changes the size. Then choose Trace it. You can turn
+              the photo again while you clean up.
+            </p>
+            <p>
               Height matters most. The edges of a thick tool sit above the table, nearer the lens, so up close they look
               bigger than they are. With the camera 30 cm up, an edge 1 cm above the table looks about 3% too big. Your
               length measurement corrects the size. On the photo sheet the thickness corrects most of it too, once the
@@ -377,12 +383,20 @@
           </div>
           <div class="pad">
             <p>
-              The outline appears by itself, after a few seconds. If a shadow was traced, choose Erase and paint it out.
-              If an edge was missed, choose Add. If an edge wiggles, choose Simplify and paint along it: a bigger brush
-              smooths more. If both sides of the tool should match, go to the Symmetry step: it finds the centerline,
-              which you can move or turn. Choose the left side, the right side or the average to turn it on. A green
-              sign on the photo stays while symmetry is on. If the wrong thing was traced, choose Pick another and drag
-              a box around the tool.
+              The outline appears by itself, after a few seconds. If a shadow was traced, move the Shadow slider to the
+              right until the outline lets go of it, or choose Erase and paint it out. If part of the tool was taken for
+              shadow, move it to the left. What you painted stays. On a gray tool a little goes a long way, because gray
+              looks like paper in the shade. If an edge was missed, choose Add. If an edge wiggles, choose Simplify and
+              paint along it: a bigger brush smooths more. If both sides of the tool should match, go to the Symmetry
+              step: it finds the centerline, which you can move or turn. Choose the left side, the right side or the
+              average to turn it on. A green sign on the photo stays while symmetry is on. It starts off, and a tool
+              whose sides are clearly different, such as scissors, is marked asymmetric, so you can go straight on to
+              the size. If the wrong thing was traced, choose Pick another and drag a box around the tool.
+            </p>
+            <p>
+              After tracing, the photo straightens itself so the tool stands upright, and the outline comes out the way
+              you see it. If it leans, move Straighten, or press − and + for half a degree at a time. Auto goes back to
+              the page's own angle.
             </p>
             <p>
               The outline is drawn as straight lines and smooth arcs through as few points as it can. The small dots on
@@ -461,7 +475,10 @@
                 <span class="mono">outline.svg</span> and <span class="mono">outline.dxf</span>: true size, for Fusion
                 and other CAD.
               </li>
-              <li><span class="mono">photo.jpg</span>: the photo, with its location and camera details removed.</li>
+              <li>
+                <span class="mono">photo.jpg</span>: the photo as you turned and cropped it, with its location and
+                camera details removed.
+              </li>
             </ol>
             <p>
               Save a tool again under the same name and it is replaced, so there is only ever one current outline.
@@ -588,7 +605,7 @@
           >
         </div>
         <p>
-          <b>Trace Ctrl x0.0.4</b> · <a href="./">Open Trace Ctrl</a> ·
+          <b>Trace Ctrl x0.0.5</b> · <a href="./">Open Trace Ctrl</a> ·
           <a href="https://github.com/WOODWERD/trace-ctrl">Source code</a>,
           <a href="https://github.com/WOODWERD/trace-ctrl/blob/main/LICENSE">AGPL-3.0</a> · by WOODWERD LLC
         </p>

@@ -4,7 +4,7 @@
 // Averaging two of those averages the two sides, whatever their shape.
 
 import { outline } from './mask.js';
-import { bounds, box, smooth } from './geometry.js';
+import { bounds, extent, longAxis, smooth } from './geometry.js';
 
 /** Cells along each side of the grid when looking for the line, and when folding the final outline. */
 const SEARCH_GRID = 220;
@@ -139,7 +139,8 @@ function foldLine([ax, ay], [bx, by]) {
 
 /** Finds the line that best folds the outline onto itself, along its length. Returns { a, b }, just past both ends. */
 export function findAxis(ring) {
-  const toolBox = box(ring);
+  const { angle: toolAngle } = longAxis(ring);
+  const { along: toolLength, across: toolWidth } = extent(ring, toolAngle);
   const [x0, y0, x1, y1] = bounds(ring);
   const span = Math.max(x1 - x0, y1 - y0) * 1.3;
   const grid = makeGrid((x0 + x1 - span) / 2, (y0 + y1 - span) / 2, span / (SEARCH_GRID - 1), SEARCH_GRID);
@@ -148,9 +149,9 @@ export function findAxis(ring) {
   const sampleStep = Math.max(1, Math.floor(ring.length / 300));
   const samples = ring.filter((_, i) => i % sampleStep === 0);
 
-  // Lines are tried as a turn from the box's own direction and a shift sideways from its center
-  const cos = Math.cos(toolBox.angle);
-  const sin = Math.sin(toolBox.angle);
+  // Lines are tried as a turn from the way the tool runs and a shift sideways from its middle
+  const cos = Math.cos(toolAngle);
+  const sin = Math.sin(toolAngle);
   const lengthwise = ring.map(([x, y]) => x * cos + y * sin);
   const crosswise = ring.map(([x, y]) => y * cos - x * sin);
   const middleAlong = (minOf(lengthwise) + maxOf(lengthwise)) / 2;
@@ -160,7 +161,7 @@ export function findAxis(ring) {
   const lineAt = (turn, shift) => {
     const x = centerX - shift * sin;
     const y = centerY + shift * cos;
-    const angle = toolBox.angle + turn;
+    const angle = toolAngle + turn;
     return [
       [x, y],
       [x + Math.cos(angle), y + Math.sin(angle)],
@@ -168,7 +169,7 @@ export function findAxis(ring) {
   };
 
   // Each point's miss is capped, so one odd feature, such as a clip on one side, can't tip the line
-  const cap = toolBox.length * 0.05;
+  const cap = toolLength * 0.05;
   const missOf = (turn, shift) => {
     const line = foldLine(...lineAt(turn, shift));
     return samples.reduce((sum, point) => sum + Math.min(cap, Math.abs(distanceAt(...line.mirrored(...point)))), 0);
@@ -181,10 +182,10 @@ export function findAxis(ring) {
 
   // A coarse look all round, then smaller and smaller steps from the best so far
   for (let turn = -8; turn <= 8; turn++) {
-    for (let shift = -10; shift <= 10; shift++) tryLine(turn * 0.03, shift * 0.02 * toolBox.width);
+    for (let shift = -10; shift <= 10; shift++) tryLine(turn * 0.03, shift * 0.02 * toolWidth);
   }
   let turnStep = 0.015;
-  let shiftStep = 0.01 * toolBox.width;
+  let shiftStep = 0.01 * toolWidth;
   while (turnStep > 0.0002) {
     for (let round = 0; round < 4; round++) {
       const { turn, shift } = best;

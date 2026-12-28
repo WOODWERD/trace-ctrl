@@ -4,6 +4,7 @@
 
 import { escapeText, path, pathsOf, size, sizeOfAll, slug } from './core.js';
 import {
+  ASYMMETRIC_FROM,
   allTools,
   cameraHeight,
   canStretchToWidth,
@@ -23,6 +24,7 @@ import {
   usableReference,
   widthMismatch,
 } from './state.js';
+import { toView } from './view.js';
 
 /** Grid Ctrl, on this same site. If it's empty, its links are hidden and the tool file is still there to save. */
 export const GRID_CTRL = '../grid-ctrl/';
@@ -36,6 +38,9 @@ export const REFERENCES = {
   letter: { name: 'Letter paper', w: 215.9, h: 279.4 },
   a4: { name: 'A4 paper', w: 210, h: 297 },
 };
+
+/** How far the photo can be straightened, in degrees. Past that, a quarter turn gets there. */
+export const MOST_TILT = 45;
 
 const oneDecimal = (value) => Number(value.toFixed(1));
 const isPaintMode = () => ['add', 'erase', 'tidy', 'skip'].includes(state.mode);
@@ -71,6 +76,10 @@ const ICONS = {
   more: '<path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/><path d="M7 10h6M10 7v6"/>',
   remove: '<path d="M4 6h12M8 6V3.5h4V6M5.5 6l1 11h7l1-11M8.5 9v5M11.5 9v5"/>',
   undo: '<path d="M7 4L3 8l4 4"/><path d="M3 8h8.5a4.5 4.5 0 0 1 0 9H8"/>',
+  left: '<path d="M8 2.5L4.5 6 8 9.5"/><path d="M4.5 6H11a5.5 5.5 0 0 1 0 11H7"/>',
+  right: '<path d="M12 2.5L15.5 6 12 9.5"/><path d="M15.5 6H9a5.5 5.5 0 0 0 0 11h4"/>',
+  crop: '<path d="M5.5 2v12.5H18M2 5.5h12.5V18"/>',
+  whole: '<path d="M3 3h14v14H3z"/><path d="M7 9V7h2M13 11v2h-2"/>',
   photo: '<path d="M2.5 6.5h3l1.5-2h6l1.5 2h3v9.5h-15z"/><circle cx="10" cy="11" r="3"/>',
   off: '<circle cx="10" cy="10" r="7.5"/><path d="M4.7 4.7l10.6 10.6"/>',
   first:
@@ -95,7 +104,10 @@ function toolButton({ action, value, name, tip, icon, isPressed, isDisabled = fa
   return `<button type="button" class="tool-b" ${attributes.join(' ')}><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"${turn}>${ICONS[icon]}</svg><span>${name}</span></button>`;
 }
 
+const TURN_TIP = 'Turn the photo a quarter turn. The outline and its size stay the same.';
+
 const undoAndNewPhoto = () => `<span class="tset side">
+  ${toolButton({ action: 'turn', value: 90, name: 'Turn', tip: TURN_TIP, icon: 'right' })}
   ${toolButton({ action: 'undo', name: 'Undo', tip: 'Take back the last change.', icon: 'undo', isDisabled: !state.undoStack.length })}
   ${toolButton({ action: 'new', name: 'New photo', tip: 'Start over with another photo.', icon: 'photo' })}
 </span>`;
@@ -136,12 +148,13 @@ function stepStatus(step) {
   const { outline, visited, shape, savedId } = state;
   switch (step) {
     case 'photo':
-      return ['Loaded', true];
+      return [state.isTraced ? 'Loaded' : 'Turn it upright', state.isTraced];
     case 'clean':
-      if (!outline) return ['Pick the tool', false];
+      if (!outline) return [state.isTraced ? 'Pick the tool' : 'Not traced yet', false];
       return visited.clean ? ['Checked', true] : ['Check the edge', false];
     case 'sym':
       if (isSymmetryOn()) return [`On, ${keptSide()}`, true];
+      if (state.looksAsymmetric) return ['Off, asymmetric', true];
       return visited.sym ? ['Off', true] : ['Optional', false];
     case 'size':
       if (isSet()) return isSized() ? [`${state.tools.length} tools`, true] : ['Needs a length', false];
@@ -160,7 +173,7 @@ export function stepBar() {
   const items = Object.entries(STEP_NAMES).map(([step, name], i) => {
     const [status, isDone] = stepStatus(step);
     const isCurrent = step === state.step;
-    const isDisabled = step === 'photo' || (!state.outline && step !== 'clean');
+    const isDisabled = !state.outline && !['photo', 'clean'].includes(step);
     return `<li class="${isDone ? 'done' : ''} ${isCurrent ? 'at' : ''}"><button type="button" data-act="go" data-v="${step}"
       ${isCurrent ? 'aria-current="step"' : ''} ${isDisabled ? 'disabled' : ''}><i>${isDone ? '✓' : i + 1}</i><span><b>${name}</b><small>${status}</small></span></button></li>`;
   });
@@ -194,28 +207,82 @@ function progressBar() {
 }
 
 function outlineScreen() {
-  const { progress, outline, mode, traceError, runsPastSheet, photo } = state;
+  const { progress, outline, mode, traceError, runsPastSheet, isTraced } = state;
+  const isPhotoStep = mode === 'photo' || mode === 'crop';
   let about = outline ? 'Check the edge' : 'Pick the tool';
-  if (mode === 'sym') about = 'Set the centerline';
+  if (mode === 'sym') about = isSymmetryOn() ? 'Set the centerline' : 'Off, both sides as traced';
   let status = outline ? [isSet() ? `${state.tools.length} tools` : 'Traced', 'ok'] : ['Nothing traced', 'idle'];
   let controls = mode === 'sym' ? symmetryControls : cleanUpControls;
+  if (isPhotoStep) {
+    about = 'Turn it the way you like to work';
+    status = [state.photoSheet ? 'Photo sheet found' : 'Loaded', 'ok'];
+    controls = photoControls;
+  }
   if (progress) {
-    about = 'Tracing on this device';
-    status = ['Tracing', 'warn'];
+    about = isPhotoStep ? 'Opening it on this device' : 'Tracing on this device';
+    status = [isPhotoStep ? 'Opening' : 'Tracing', 'warn'];
     controls = progressBar;
   }
   return card({
-    title: 'Outline',
+    title: isPhotoStep ? 'Photo' : 'Outline',
     about,
     status,
     above: progress ? '' : stepBar(),
     body: `
     ${traceError ? message('warn', 'Needs a hand', escapeText(traceError)) : ''}
-    ${runsPastSheet ? message('warn', 'The tool runs past the sheet', 'Part of it may be missing. Choose Pick another and drag a box around the whole tool, or lay sheet B against the right edge of sheet A and the tool sideways across both.') : ''}
+    ${runsPastSheet && isTraced ? message('warn', 'The tool runs past the sheet', 'Part of it may be missing. Choose Pick another and drag a box around the whole tool, or lay sheet B against the right edge of sheet A and the tool sideways across both.') : ''}
     <div id="toolTabs">${toolTabs()}</div>
-    <div class="stage" style="--r:${photo.canvas.width / photo.canvas.height}">${symmetryBadge()}<canvas id="view" data-mode="${mode}" aria-label="Your photo with the traced outline"></canvas></div>
+    <div class="stage">${symmetryBadge()}<canvas id="view" data-mode="${mode}" aria-label="Your photo with the traced outline"></canvas></div>
     ${controls()}`,
   });
+}
+
+/** Turns the photo by a little. The outline comes out standing the way it's seen here. */
+function straighten() {
+  const { tilt, isTiltSet } = state;
+  const nudge = (degrees, label, sign) =>
+    `<button type="button" class="key nudge" data-act="tilt" data-v="${degrees}" aria-label="${label}">${sign}</button>`;
+  return `<div class="slide"><label for="tiltBar">Straighten</label><span class="track">${nudge(-0.5, 'Half a degree left', '−')}<input type="range" id="tiltBar" min="${-MOST_TILT}" max="${MOST_TILT}" step="0.1" value="${tilt}" data-in="tilt">${nudge(0.5, 'Half a degree right', '+')}</span><span class="mono" id="tilt">${tilt}°</span>${isTiltSet && state.outline && !isSet() ? textButton({ action: 'autoTilt', label: 'Auto' }) : ''}</div>`;
+}
+
+/** Moves the line between shadow and tool, for when the tracer took one for the other. */
+function shadowControl() {
+  const { shadow, isAllShadow } = state;
+  const percent = Math.round(shadow * 100);
+  const nudge = (step, label, sign) =>
+    `<button type="button" class="key nudge" data-act="shadow" data-v="${step}" aria-label="${label}">${sign}</button>`;
+  const note = isAllShadow
+    ? 'That leaves nothing of the tool, so the outline stayed as it was. Move it back a little.'
+    : 'Right leaves more shadow out. Left keeps more of the tool. What you painted stays.';
+  return `<div class="slide"><label for="shadowBar">Shadow</label><span class="track">${nudge(-0.05, 'Count more as tool', '−')}<input type="range" id="shadowBar" min="-1" max="1" step="0.01" value="${shadow}" data-in="shadow" aria-describedby="shadowNote">${nudge(0.05, 'Count more as shadow', '+')}</span><span class="mono" id="shadow">${shadowInWords(percent)}</span>${percent ? textButton({ action: 'autoShadow', label: 'Auto' }) : ''}</div>
+    <p class="small" id="shadowNote">${note}</p>`;
+}
+
+export const shadowInWords = (percent) => (percent ? `${percent > 0 ? '+' : '−'}${Math.abs(percent)}` : 'Auto');
+
+/** The photo step: which way up it goes, and what to leave out. */
+function photoControls() {
+  const { mode, crop, isTraced, isEdited } = state;
+  const sizeNote = 'The size stays true, whatever you do here.';
+  let hint = `Turn the photo so the tool stands the way you like to look at it. ${sizeNote}`;
+  if (state.photoSheet) {
+    hint = `The photo sheet's top is up. Turn the photo if you'd rather have the tool another way. ${sizeNote}`;
+  }
+  if (mode === 'crop') hint = 'Drag a box around what to keep. Only tools in it are traced.';
+  if (!isTraced && isEdited) hint = 'The photo is traced again, so your changes to the outline will be gone.';
+  const uncrop = toolButton({ action: 'uncrop', name: 'Whole photo', tip: 'Undo the crop.', icon: 'whole' });
+  return `<div class="row tools-row">
+      <span class="tset" role="group" aria-label="Turn and crop the photo">
+        ${toolButton({ action: 'turn', value: -90, name: 'Turn left', tip: TURN_TIP, icon: 'left' })}
+        ${toolButton({ action: 'turn', value: 90, name: 'Turn right', tip: TURN_TIP, icon: 'right' })}
+        ${toolButton({ action: 'crop', name: 'Crop', tip: 'Drag a box around what to keep.', icon: 'crop', isPressed: mode === 'crop' })}
+        ${crop ? uncrop : ''}
+      </span>
+      <span class="tset side">${toolButton({ action: 'new', name: 'New photo', tip: 'Start over with another photo.', icon: 'photo' })}</span>
+    </div>
+    ${straighten()}
+    <p class="small">${hint}</p>
+    <div class="row">${textButton({ action: 'go', value: 'clean', label: isTraced ? 'Next: Clean up' : 'Next: Trace it', kind: isTraced ? 'next' : 'go' })}</div>`;
 }
 
 /** The tools of a set, to choose the one to work on. */
@@ -246,7 +313,7 @@ function cleanUpHint() {
   if (mode === 'corners') return 'Drag the four corners onto the reference.';
   if (mode === 'look') {
     const choose = isSet() ? 'Tap a tool to work on it. ' : '';
-    return `${choose}Does the orange line follow the tool? If a shadow was traced, erase it. If an edge was missed, add it. If an edge wiggles, simplify it.`;
+    return `${choose}Does the orange line follow the tool? If a shadow was traced, move Shadow to the right, or erase it. If an edge was missed, add it. If an edge wiggles, simplify it.`;
   }
   const { tip } = CLEAN_UP_TOOLS[mode];
   if (!isPaintMode() || !isSymmetryOn()) return tip;
@@ -255,6 +322,8 @@ function cleanUpHint() {
 }
 
 function cleanUpControls() {
+  const { mode, outline, looksAsymmetric } = state;
+  const next = looksAsymmetric && !isSymmetryOn() ? ['size', 'Next: Size'] : ['sym', 'Next: Symmetry'];
   const buttons = Object.entries(CLEAN_UP_TOOLS).map(([mode, { name, tip }]) =>
     toolButton({
       action: 'mode',
@@ -274,10 +343,12 @@ function cleanUpControls() {
       <span class="tset many" role="group" aria-label="What a drag on the photo does">${buttons.join('')}</span>
       ${undoAndNewPhoto()}
     </div>
+    ${['look', 'add', 'erase'].includes(mode) && outline ? shadowControl() : ''}
+    ${mode === 'look' && outline && !isSet() && !isSymmetryOn() ? straighten() : ''}
     ${isPaintMode() ? `<label class="brush">Brush size <input type="range" min="4" max="80" value="${state.brushSize}" data-in="brush"></label>` : ''}
     <p class="small">${cleanUpHint()}</p>
     ${state.drawn ? pathDetail() : ''}
-    ${state.outline ? `<div class="row">${textButton({ action: 'go', value: 'sym', label: 'Next: Symmetry', kind: 'next' })}</div>` : ''}`;
+    ${outline ? `<div class="row">${textButton({ action: 'go', value: next[0], label: next[1], kind: 'next' })}</div>` : ''}`;
 }
 
 const DETAIL_NAMES = { fine: 'Detailed', balanced: 'Balanced', simple: 'Simple' };
@@ -296,7 +367,7 @@ function pathDetail() {
 
 /** The two sides of the centerline as the person sees them. `value` is what `keep` is set to for the first one. */
 function sidesOfLine() {
-  const { a, b } = state.symmetry;
+  const [a, b] = [state.symmetry.a, state.symmetry.b].map((end) => toView(end));
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   if (Math.abs(dy) >= Math.abs(dx)) return { isUpright: true, first: 'left', second: 'right', value: dy > 0 ? 1 : -1 };
@@ -316,11 +387,19 @@ const symmetryBadge = () =>
     ? `<span class="badge"><b>Symmetry on</b><span>${keptSide()}</span><button type="button" data-act="symOff" aria-label="Turn symmetry off" title="Turn symmetry off">×</button></span>`
     : '';
 
+const LINE_HELP =
+  '<p class="small">The outline stands on the white line. Drag the line to move it, or a round end to turn it. Drag the square handles to mirror only part of the tool. The dashed line is the edge as traced.</p>';
+
 function symmetryControls() {
   const { isUpright, first, second, value } = sidesOfLine();
   const isTurned = !isUpright;
   const choices = [
-    { keep: null, name: 'Off', tip: 'Keep the outline as it was traced.', icon: 'off' },
+    {
+      keep: null,
+      name: state.looksAsymmetric ? 'Asymmetric' : 'Off',
+      tip: 'No symmetry. Keep both sides as they were traced.',
+      icon: 'off',
+    },
     { keep: value, name: `Use ${first}`, tip: `Copy the ${first} side onto the ${second}.`, icon: 'first', isTurned },
     { keep: 0, name: 'Average', tip: 'Meet in the middle of both sides.', icon: 'both', isTurned },
     {
@@ -340,6 +419,7 @@ function symmetryControls() {
     tip: 'Put the centerline back where the two sides match best.',
     icon: 'reset',
     isTurned,
+    isDisabled: !isSymmetryOn(),
   });
   return `<div class="row tools-row">
       <span class="tset" role="group" aria-label="Symmetry">${buttons.join('')}</span>
@@ -347,17 +427,21 @@ function symmetryControls() {
       ${undoAndNewPhoto()}
     </div>
     <p class="say${isSymmetryOn() ? ' on' : ''}" id="gap">${symmetrySummary()}</p>
-    <p class="small">Drag the line to move it, or a round end to turn it. Drag the square handles to mirror only part of the tool. The dashed line is the edge as traced.</p>
+    ${isSymmetryOn() ? LINE_HELP : ''}
+    ${isSymmetryOn() || isSet() ? '' : straighten()}
     <div class="row">${textButton({ action: 'go', value: 'clean', label: 'Back', kind: 'next' })}${textButton({ action: 'go', value: 'size', label: 'Next: Size', kind: 'next' })}</div>`;
 }
 
 function symmetrySummary() {
-  const { sideGap, sideGapPercent, shape } = state;
+  const { sideGap, sideGapPercent, shape, looksAsymmetric } = state;
+  if (looksAsymmetric && !isSymmetryOn()) {
+    return '<b>Symmetry is off.</b> This tool looks asymmetric, so both sides stay as they were traced. If they should match, choose a side or the average.';
+  }
   let match = 'The two sides are quite different';
   if (sideGapPercent < 0.6) match = 'The two sides already match closely';
-  else if (sideGapPercent < 2.5) match = 'The two sides differ a little';
+  else if (sideGapPercent < ASYMMETRIC_FROM) match = 'The two sides differ a little';
   if (shape) match += `, within about ${(sideGap * shape.scale).toFixed(1)} mm`;
-  const advice = sideGapPercent < 2.5 ? '' : ' Check that the line runs down the middle.';
+  const advice = sideGapPercent < ASYMMETRIC_FROM ? '' : ' Check that the line runs down the middle.';
   return isSymmetryOn()
     ? `<b>Symmetry is on.</b> It stays on in every step and is in the file you save. ${match}.${advice}`
     : `<b>Symmetry is off.</b> ${match}.${advice} Choose a side or the average to turn it on.`;
@@ -382,8 +466,9 @@ function sizeStatus() {
 function sizeHelp(field) {
   if (state[field].trim() && !measured(field)) return 'Type a size such as 185 mm or 7 1/4 in.';
   if (field === 'width') return 'At the widest point, with the tool open as far as it was in the photo.';
-  if (field === 'thickness')
+  if (field === 'thickness') {
     return 'At the thickest point, lying as in the photo. It sets the pocket depth, and on the photo sheet it corrects the size.';
+  }
   return isOnPhotoSheet()
     ? 'Optional with the photo sheet. End to end, with a ruler or calipers, to correct the size.'
     : 'End to end, with a ruler or calipers. This sets the scale. Millimeters unless you type in.';

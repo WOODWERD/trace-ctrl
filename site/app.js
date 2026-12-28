@@ -8,6 +8,7 @@ import { focalLength35 } from './lens.js';
 import { draw, listenToStage } from './stage.js';
 import {
   GRID_CTRL,
+  MOST_TILT,
   REFERENCES,
   TOOL_PROFILES,
   connectScreen,
@@ -15,24 +16,30 @@ import {
   livePieces,
   photoScreen,
   progressNow,
+  shadowInWords,
   sizeInWords,
   stepBar,
   traceScreen,
 } from './screens.js';
 import {
   addTraces,
+  allTools,
   chooseTool,
   currentRecord,
   isSet,
+  judgeSymmetry,
   photoSheetReference,
   placeCenterline,
   rememberForUndo,
   savedName,
   settleShape,
+  straightenToTool,
   removeTool,
+  retrace,
   startNewPhoto,
   state,
-  suggestCenterline,
+  turnPhoto,
+  turnSheetUpright,
   undo,
   updateOutline,
   updateCameraHeight,
@@ -40,6 +47,7 @@ import {
   updateShape,
 } from './state.js';
 import * as store from './store.js';
+import { cropArea, photoAsShown } from './view.js';
 
 const byId = (id) => document.getElementById(id);
 const inputFor = (field) => document.querySelector(`[data-in="${field}"]`);
@@ -85,11 +93,7 @@ let tracer = null;
 let traceNumber = 0; // so an answer about an earlier photo is ignored
 let placeOfTraces = 'all';
 
-/**
- * Traces the whole photo, or the one tool in the area given. `place` is which tools the new ones take the place of:
- * 'all', the 'chosen' one, or 'none' to add to them.
- */
-function trace(area = null, place = 'all') {
+function askTracer(question) {
   if (!tracer) {
     tracer = new Worker('worker.js', { type: 'module' });
     tracer.onmessage = ({ data }) => hearFromTracer(data);
@@ -99,17 +103,78 @@ function trace(area = null, place = 'all') {
       render();
     };
   }
-  placeOfTraces = state.tools.length ? place : 'all';
-  Object.assign(state, { mode: 'look', step: 'clean', savedId: null, traceError: null });
-  if (placeOfTraces !== 'none') state.runsPastSheet = false;
   state.progress = { step: 'start' };
+  state.traceError = null;
   traceNumber++;
-  const { bitmap, focalLength } = state.photo;
-  tracer.postMessage({ id: traceNumber, bitmap, area, knownSheet: state.photoSheet, focalLength });
+  tracer.postMessage({ id: traceNumber, bitmap: state.photo.bitmap, ...question });
   render();
 }
 
+/** Looks for the photo sheet, which says which way up the photo goes. */
+const lookForSheet = () => askTracer({ find: 'sheet', focalLength: state.photo.focalLength });
+
+/**
+ * Traces the whole photo, or the one tool in the area given. `place` is which tools the new ones take the place of:
+ * 'all', the 'chosen' one, or 'none' to add to them.
+ */
+function trace(area = null, place = 'all') {
+  placeOfTraces = state.tools.length ? place : 'all';
+  Object.assign(state, { mode: 'look', step: 'clean', savedId: null, isTraced: true });
+  if (placeOfTraces !== 'none') state.runsPastSheet = false;
+  askTracer({ find: 'tools', area, crop: cropArea(), sheet: state.photoSheet });
+}
+
+/** The shadow control's next question for the tracer, which gets one at a time, and whether it's busy with the last. */
+let nextEdge = null;
+let isEdgeAsked = false;
+let isSliding = false;
+
+/** Has the chosen tool gone over again with its shadow setting. isQuick is for while the slider moves. */
+function askForEdge(isQuick) {
+  nextEdge = { id: 'edge', find: 'edge', key: state.key, shadow: state.shadow, isQuick };
+  sendEdge();
+}
+
+function sendEdge() {
+  if (isEdgeAsked || !nextEdge) return;
+  isEdgeAsked = true;
+  tracer.postMessage(nextEdge);
+  nextEdge = null;
+}
+
+function hearAboutEdge(answer) {
+  isEdgeAsked = false;
+  sendEdge();
+  if (answer.error) {
+    console.warn(answer.error); // the outline stays as it was
+    return;
+  }
+  // While the slider moves, the outline follows a little behind. After that only the last answer counts, unless it's undone
+  const isCurrent = allTools().some(({ key, shadow }) => key === answer.key && shadow === answer.shadow);
+  if (!isCurrent && !isSliding) return;
+  retrace(answer);
+  if (answer.isQuick || isSliding) {
+    draw();
+  } else if (document.activeElement?.id === 'shadowBar') {
+    render();
+    byId('shadowBar')?.focus({ preventScroll: true });
+  } else {
+    renderInBackground();
+    draw();
+  }
+}
+
+function setShadow(shadow, { isQuick = false } = {}) {
+  state.shadow = Math.min(1, Math.max(-1, Number(shadow.toFixed(2))));
+  state.isEdited = true;
+  askForEdge(isQuick);
+}
+
 function hearFromTracer(answer) {
+  if (answer.id === 'edge') {
+    hearAboutEdge(answer);
+    return;
+  }
   if (answer.id && answer.id !== traceNumber) return;
   if (answer.step) {
     if (!state.progress) return;
@@ -122,11 +187,13 @@ function hearFromTracer(answer) {
 
   state.progress = null;
   state.runsPastSheet ||= Boolean(answer.runsPastSheet);
-  if (answer.sheet && !state.photoSheet) {
-    state.photoSheet = answer.sheet;
-    state.reference = photoSheetReference();
-  }
-  if (answer.nothingFound) {
+  if (answer.sheet !== undefined) {
+    if (answer.sheet) {
+      state.photoSheet = answer.sheet;
+      state.reference = photoSheetReference();
+      turnSheetUpright();
+    }
+  } else if (answer.nothingFound) {
     state.traceError = 'No tool stood out. Drag a box around it, or take the photo again on a plain surface.';
     state.mode = placeOfTraces === 'none' ? 'more' : 'pick';
   } else if (answer.error) {
@@ -165,7 +232,7 @@ async function openPhoto(file) {
   context.drawImage(original, 0, 0, canvas.width, canvas.height);
   original.close();
   startNewPhoto({ canvas, bitmap: await createImageBitmap(canvas), focalLength: await focalLength35(file) });
-  trace();
+  lookForSheet();
 }
 
 // ---------- the repo ----------
@@ -262,7 +329,7 @@ async function save() {
 
   const toBytes = (text) => new TextEncoder().encode(text);
   const photo = await new Promise((resolve) => {
-    state.photo.canvas.toBlob(resolve, 'image/jpeg', 0.85);
+    photoAsShown().toBlob(resolve, 'image/jpeg', 0.85);
   });
   const files = {
     'trace.json': toBytes(recordText(record)),
@@ -293,15 +360,20 @@ function download(name, content, type) {
 // ---------- buttons ----------
 
 function goToStep(step) {
+  if (step !== 'photo' && !state.isTraced) {
+    trace();
+    return;
+  }
   // Everything before it counts as looked at, except symmetry, which has to have been opened
-  const order = ['clean', 'sym', 'size', 'save'];
+  const order = ['photo', 'clean', 'sym', 'size', 'save'];
   for (const earlier of order.slice(0, order.indexOf(step))) {
     if (earlier !== 'sym' || state.step === 'sym') state.visited[earlier] = true;
   }
   state.step = step;
-  state.mode = step === 'sym' ? 'sym' : 'look';
-  if (step === 'sym') suggestCenterline();
+  state.mode = { photo: 'photo', sym: 'sym' }[step] ?? 'look';
+  if (step === 'sym') judgeSymmetry();
   updateOutline();
+  straightenToTool();
   render();
 
   const target = { size: ['length', 'sizeStep'], save: [isSet() ? 'setName' : 'name', 'saveStep'] }[step];
@@ -357,6 +429,12 @@ function changeReference(reference) {
   render();
 }
 
+/** Keeps only part of the photo, or all of it again. What was traced may not be in it, so it has to be traced again. */
+function cropPhoto(corners) {
+  Object.assign(state, { crop: corners, mode: 'photo', isTraced: false });
+  render();
+}
+
 const fileName = (extension) => `${slug(savedName()) || 'outline'}.${extension}`;
 const saveToolFile = () => download(fileName('trace.json'), recordText(currentRecord()), 'application/json');
 
@@ -368,9 +446,39 @@ const actions = {
     render();
   },
   go: goToStep,
+  turn(degrees) {
+    turnPhoto({ turn: state.turn + Number(degrees) });
+    render();
+  },
+  tilt(degrees) {
+    state.isTiltSet = true;
+    turnPhoto({ tilt: Math.min(MOST_TILT, Math.max(-MOST_TILT, state.tilt + Number(degrees))) });
+    render();
+  },
+  shadow(step) {
+    rememberForUndo();
+    setShadow(state.shadow + Number(step));
+    render();
+  },
+  autoShadow() {
+    rememberForUndo();
+    setShadow(0);
+    render();
+  },
+  autoTilt() {
+    Object.assign(state, { isTiltSet: false, tilt: 0 });
+    turnPhoto({}); // sizes the tool along itself again, which says how far it leans
+    straightenToTool();
+    render();
+  },
+  crop() {
+    state.mode = state.mode === 'crop' ? 'photo' : 'crop';
+    render();
+  },
+  uncrop: () => cropPhoto(null),
   tool(index) {
     chooseTool(Number(index));
-    if (state.mode === 'sym') suggestCenterline();
+    if (state.mode === 'sym') judgeSymmetry();
     updateOutline();
     render();
   },
@@ -380,7 +488,7 @@ const actions = {
   },
   undo() {
     undo();
-    if (state.mode === 'sym') suggestCenterline();
+    if (state.mode === 'sym') judgeSymmetry();
     updateOutline();
     render();
   },
@@ -479,6 +587,17 @@ function typed(field, value, index) {
     case 'brush':
       state.brushSize = Number(value);
       return;
+    case 'tilt':
+      Object.assign(state, { tilt: Number(value), isTiltSet: true });
+      byId('tilt').textContent = `${value}°`;
+      draw({ hasGrid: true });
+      return;
+    case 'shadow':
+      if (!isSliding) rememberForUndo();
+      isSliding = true;
+      setShadow(Number(value), { isQuick: true });
+      byId('shadow').textContent = shadowInWords(Math.round(state.shadow * 100));
+      return;
     case 'name':
     case 'setName':
     case 'home':
@@ -518,6 +637,15 @@ document.addEventListener('input', (event) =>
 );
 document.addEventListener('change', (event) => {
   if (event.target.dataset.in === 'photo') openPhoto(event.target.files[0]);
+  if (event.target.dataset.in === 'shadow') {
+    isSliding = false;
+    setShadow(Number(event.target.value));
+  }
+  if (event.target.dataset.in === 'tilt') {
+    turnPhoto({}); // once it's let go
+    render();
+    byId('tiltBar').focus({ preventScroll: true });
+  }
 });
 // While someone is looking for a photo, the page may be drawn again with a new button. The old one still gets the photo
 document.addEventListener('click', ({ target }) => {
@@ -557,6 +685,7 @@ store.onConnectionChange((connection) => {
 
 listenToStage({
   onPick: (area) => trace(area, state.mode === 'more' ? 'none' : 'chosen'),
+  onCrop: cropPhoto,
   onChoose: actions.tool,
   onChange: render,
 });

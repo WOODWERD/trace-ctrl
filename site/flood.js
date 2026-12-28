@@ -73,7 +73,9 @@ function onlySharp(slopes, width, height) {
   return slopes.map((slope, i) => Math.max(0, slope - SOFT_SHARE * around[i]));
 }
 
-/** Floods in from all four sides, over the gentlest slopes first. Returns the steepest climb on the way to each cell. */
+/**
+ * Floods in from all four sides, over the gentlest slopes first. Returns the steepest climb on the way to each cell.
+ */
 export function climbsFromSides(slopes, width, height) {
   const climbs = new Float32Array(width * height).fill(-1);
   const waiting = Array.from({ length: STEEPEST * LEVELS_PER_SHADE + 1 }, () => []);
@@ -148,8 +150,8 @@ export function findPrint(isDark, width, height, thin) {
  * little more than other shadows do, they're as gray as it is, and the tool they lie against isn't. isGrayish marks the
  * cells with a color that paper can have in the shade. Beside a gray part there's no telling, so there they stay.
  */
-function withoutDarkShadows({ isRaised, isGrayish, climbs, parting }, width, height) {
-  const isDoubtful = isRaised.map((value, i) => (value && isGrayish[i] && climbs[i] <= DARK_SHADOW * parting ? 1 : 0));
+function withoutDarkShadows({ isRaised, isGrayish, climbs, steepest }, width, height) {
+  const isDoubtful = isRaised.map((value, i) => (value && isGrayish[i] && climbs[i] <= steepest ? 1 : 0));
   const { labels, regions } = findRegions(isDoubtful, width, height);
   const isColorfulNear = grow(
     isRaised.map((value, i) => (value && !isGrayish[i] ? 1 : 0)),
@@ -174,20 +176,54 @@ function withoutDarkShadows({ isRaised, isGrayish, climbs, parting }, width, hei
 }
 
 /**
- * Everything lying on the paper, as a mask, and the slopes it was found by. Nothing thinner than twice `thin` cells
- * counts. isFlat marks cells to flood right over, such as print, and isSure any that are too dark for most shadows.
- * isGrayish marks cells that could be paper in a dark shadow, if there's detail enough to look for those. The mask takes
- * in the steepest part of the shadows too.
+ * Floods the paper around whatever lies on it. isFlat marks cells to flood right over, such as print, and isSure any that
+ * are too dark for most shadows. isGrayish marks cells that could be paper in a dark shadow, if there's detail enough to
+ * look for those. What this returns is for findRaised, as often as needed.
  */
-export function findRaised(image, { isFlat, isSure, isGrayish = null }, thin) {
+export function floodPaper(image, { isFlat, isSure, isGrayish = null }) {
   const { width, height } = image;
   const slopes = slopesOf(image).map((slope, i) => (isFlat[i] ? 0 : slope));
   const climbs = climbsFromSides(slopes, width, height);
   const parting = partingSlope(climbs, slopes, width, height);
-  const isRaised = climbs.map((climb, i) => (climb > parting || (isSure[i] && !isFlat[i]) ? 1 : 0));
-  const found = { isRaised, isGrayish, climbs, parting };
-  const isTool = isGrayish ? withoutDarkShadows(found, width, height) : isRaised;
-  return { mask: grow(shrink(isTool, width, height, thin), width, height, thin), slopes, parting };
+  return { width, height, isFlat, isSure, isGrayish, slopes, climbs, parting };
+}
+
+/** Up to twice this many cells of a tool's edge can be faint, if it's steep on both sides of them. */
+const FAINT_SPOT = 6;
+
+/**
+ * Floods again for the shadow control, to go further into what's gray. Color can't be shadow, so the water never crosses
+ * it. Nor does it slip into a steel blade through a faint spot in its edge.
+ */
+function climbsThroughGray({ isFlat, isGrayish, slopes, width, height }) {
+  const barriers = slopes.map((slope, i) => (isGrayish[i] || isFlat[i] ? slope : STEEPEST));
+  const closed = shrink(grow(barriers, width, height, FAINT_SPOT), width, height, FAINT_SPOT);
+  return climbsFromSides(closed, width, height);
+}
+
+/** How many times as steep the edge of a shadow may be with the shadow control all the way up. Down, it's the inverse. */
+const SHADOW_RANGE = 5;
+
+/**
+ * Everything lying on the paper, as a mask, and the slopes it was found by. Nothing thinner than twice `thin` cells
+ * counts. The mask takes in the steepest part of the shadows too. `shadow` moves the line between shadow and tool, from -1,
+ * where more is tool, to 1, where more is shadow. At 0 it's where the photo itself puts it.
+ */
+export function findRaised(flood, thin, shadow = 0) {
+  const { width, height, isFlat, isSure, isGrayish, slopes, climbs } = flood;
+  const tidied = (mask) => grow(shrink(mask, width, height, thin), width, height, thin);
+  const factor = SHADOW_RANGE ** shadow;
+  const parting = Math.min(0.9 * STEEPEST, flood.parting * factor); // short of what keeps the water out
+  const partedAt = (slope) => {
+    const isRaised = climbs.map((climb, i) => (climb > slope || (isSure[i] && !isFlat[i]) ? 1 : 0));
+    const found = { isRaised, isGrayish, climbs, steepest: DARK_SHADOW * flood.parting * Math.min(1, factor) };
+    return isGrayish ? withoutDarkShadows(found, width, height) : isRaised;
+  };
+  if (shadow <= 0 || !isGrayish) return { mask: tidied(partedAt(parting)), slopes, parting };
+
+  flood.climbsThroughGray ??= climbsThroughGray(flood);
+  const isTool = partedAt(flood.parting).map((value, i) => (value && flood.climbsThroughGray[i] > parting ? 1 : 0));
+  return { mask: tidied(isTool), slopes, parting };
 }
 
 /** Evenly spaced points along a ring, about one cell apart. */

@@ -3,6 +3,7 @@
 
 import { GRID, dab } from './core.js';
 import { allTools, isSet, isSymmetryOn, rememberForUndo, state, updateOutline, updateReference } from './state.js';
+import { boxAround, cornersOf, drawView, fromView, onPhoto, toView, viewOf, viewOfPhoto } from './view.js';
 
 const ORANGE = '#FF9F43';
 const INK = '#0C0B09';
@@ -11,6 +12,10 @@ const CENTERLINE_DASH = [14, 4, 3, 4];
 
 /** Simplify lets the edge move by up to this share of the brush, so a bigger brush smooths more. */
 const SIMPLIFY_STRENGTH = 0.2;
+
+/** What's done on the whole photo, and what a drag does nothing in. */
+const WIDE_MODES = ['photo', 'crop', 'pick', 'more', 'corners'];
+const STILL_MODES = ['photo', 'look'];
 
 const canvas = () => document.getElementById('view');
 
@@ -21,23 +26,15 @@ let drag = null;
 
 /** All of it while picking a tool or marking corners, all the tools while looking, and otherwise close up on one. */
 function visibleArea() {
-  const { photo, mode, mask, maskArea } = state;
+  const { mode, mask, maskArea } = state;
   if (mode === 'sym' && maskArea) {
-    const margin = Math.max(maskArea.w, maskArea.h) * 0.06; // room for the ends of the centerline
-    const { x, y, w, h } = maskArea;
+    const { x, y, w, h } = viewOf(maskArea);
+    const margin = Math.max(w, h) * 0.06; // room for the ends of the centerline
     return { x: x - margin, y: y - margin, w: w + 2 * margin, h: h + 2 * margin };
   }
-  if (mode === 'look' && isSet()) return areaOfAll(allTools().map((tool) => tool.maskArea));
-  const isCloseUp = maskArea && mask && !['pick', 'more', 'corners'].includes(mode);
-  return isCloseUp ? maskArea : { x: 0, y: 0, w: photo.canvas.width, h: photo.canvas.height };
-}
-
-function areaOfAll(areas) {
-  const x = Math.min(...areas.map((area) => area.x));
-  const y = Math.min(...areas.map((area) => area.y));
-  const right = Math.max(...areas.map((area) => area.x + area.w));
-  const bottom = Math.max(...areas.map((area) => area.y + area.h));
-  return { x, y, w: right - x, h: bottom - y };
+  if (mode === 'look' && isSet()) return viewOf(...allTools().map((tool) => tool.maskArea));
+  const isCloseUp = maskArea && mask && !WIDE_MODES.includes(mode);
+  return isCloseUp ? viewOf(maskArea) : viewOfPhoto({ isCropped: !['crop', 'corners'].includes(mode) });
 }
 
 /** Where a pointer is in the photo, and how many photo pixels one screen pixel covers. */
@@ -46,18 +43,19 @@ function pointerInPhoto(event) {
   const area = visibleArea();
   const x = area.x + ((event.clientX - screen.left) / screen.width) * area.w;
   const y = area.y + ((event.clientY - screen.top) / screen.height) * area.h;
-  return { point: [x, y], pixelSize: area.w / screen.width };
+  return { point: fromView([x, y]), pixelSize: area.w / screen.width };
 }
 
 // ---------- drawing ----------
 
-/** Draws in photo coordinates, with line widths and handle sizes in screen pixels. */
+/** Draws in photo coordinates, turned as the photo is, with line widths and handle sizes in screen pixels. */
 class Pen {
   constructor(context, area, scale, pixelRatio) {
     Object.assign(this, { context, area, scale, pixelRatio });
   }
 
-  toCanvas([x, y]) {
+  toCanvas(point) {
+    const [x, y] = toView(point);
     return [(x - this.area.x) * this.scale, (y - this.area.y) * this.scale];
   }
 
@@ -101,14 +99,15 @@ class Pen {
   }
 }
 
-export function draw() {
+/** hasGrid lays level and upright lines over the photo, to straighten it by. */
+export function draw({ hasGrid = false } = {}) {
   const view = canvas();
   if (!view) return;
-  const photo = state.photo.canvas;
   const area = visibleArea();
   const pixelRatio = window.devicePixelRatio || 1;
   const roomAcross = view.parentElement.clientWidth;
-  const roomDown = Math.max(320, window.innerHeight * 0.7);
+  const share = ['photo', 'crop'].includes(state.mode) ? 0.55 : 0.7; // small enough to see its buttons too
+  const roomDown = Math.max(320, window.innerHeight * share);
   const fit = Math.min(roomAcross / area.w, roomDown / area.h);
   view.style.width = `${area.w * fit}px`;
   view.style.height = `${area.h * fit}px`;
@@ -126,14 +125,30 @@ export function draw() {
   context.fillStyle = INK;
   context.fillRect(0, 0, width, height);
   context.imageSmoothingQuality = 'high';
-  context.drawImage(photo, ...pen.toCanvas([0, 0]), photo.width * pen.scale, photo.height * pen.scale);
+  drawView(context, state.photo.canvas, area, pen.scale);
 
   if (state.outline) drawOutline(pen);
-  if (state.mode === 'sym' && state.symmetry) drawSymmetryHandles(pen);
-  else if (isSymmetryOn()) drawCenterline(pen);
+  if (isSymmetryOn()) (state.mode === 'sym' ? drawSymmetryHandles : drawCenterline)(pen);
   if (state.mode === 'corners' && state.reference) drawCorners(pen);
   if (drag?.trail) drawSimplifyTrail(pen);
   if (drag?.kind === 'box') drawBox(pen);
+  if (hasGrid) drawGrid(pen);
+}
+
+function drawGrid(pen) {
+  const { width, height } = pen.context.canvas;
+  const cell = Math.max(width, height) / 12;
+  const grid = new Path2D();
+  for (let x = (width / 2) % cell; x < width; x += cell) {
+    grid.moveTo(x, 0);
+    grid.lineTo(x, height);
+  }
+  for (let y = (height / 2) % cell; y < height; y += cell) {
+    grid.moveTo(0, y);
+    grid.lineTo(width, y);
+  }
+  pen.stroke(grid, 'rgba(12,11,9,.5)', 2.5);
+  pen.stroke(grid, 'rgba(255,255,255,.6)', 1);
 }
 
 function drawOutline(pen) {
@@ -167,8 +182,7 @@ function drawIgnored(pen) {
     if (value) image.data.set([255, 255, 255, 90], i * 4);
   });
   context.putImageData(image, 0, 0);
-  const { x, y, w, h } = maskArea;
-  pen.context.drawImage(layer, ...pen.toCanvas([x, y]), w * pen.scale, h * pen.scale);
+  drawView(pen.context, layer, pen.area, pen.scale, maskArea);
 }
 
 /** A dot at each point of the path, so it's clear how few there are. */
@@ -229,9 +243,14 @@ function drawMagnifier(pen, corner, pixelRatio) {
   const isOnLeft = pen.toCanvas(corner)[0] < context.canvas.width / 2;
   const left = isOnLeft ? context.canvas.width - size - 8 : 8;
   const top = 8;
-  context.drawImage(photo, corner[0] - reach, corner[1] - reach, reach * 2, reach * 2, left, top, size, size);
   const frame = new Path2D();
   frame.rect(left, top, size, size);
+  const [x, y] = toView(corner);
+  context.save();
+  context.clip(frame);
+  context.translate(left, top);
+  drawView(context, photo, { x: x - reach, y: y - reach }, size / (2 * reach));
+  context.restore();
   pen.stroke(frame, WHITE, 2);
   const cross = new Path2D();
   cross.moveTo(left + size / 2, top);
@@ -249,15 +268,11 @@ function drawSimplifyTrail(pen) {
   pen.stroke(pen.path(trail), 'rgba(255,255,255,.28)', (drag.brushWidth * pen.scale) / pen.pixelRatio);
 }
 
+/** The four corners, on the photo, of a box that's upright on screen, from two that are across from each other. */
+const draggedBox = (ends) => cornersOf(boxAround(ends.map((end) => toView(end)))).map(fromView);
+
 function drawBox(pen) {
-  const [[x0, y0], [x1, y1]] = drag.corners;
-  const box = [
-    [x0, y0],
-    [x1, y0],
-    [x1, y1],
-    [x0, y1],
-  ];
-  pen.stroke(pen.path(box, { isClosed: true }), ORANGE, 2);
+  pen.stroke(pen.path(draggedBox(drag.corners), { isClosed: true }), ORANGE, 2);
 }
 
 // ---------- dragging the centerline ----------
@@ -332,15 +347,15 @@ function dragSymmetry(point) {
 
 /** What each brush paints: which layer of the trace, and what value for a brush this wide, in photo pixels. */
 const BRUSHES = {
-  add: { layer: 'mask', value: () => 1 },
-  erase: { layer: 'mask', value: () => 0 },
+  add: { layer: 'mask', value: () => 1, painted: 1 },
+  erase: { layer: 'mask', value: () => 0, painted: -1 },
   tidy: { layer: 'smoothing', value: (width) => width * SIMPLIFY_STRENGTH, hasTrail: true },
   skip: { layer: 'ignored', value: () => 1 },
 };
 
 function paint({ point: [x, y], pixelSize }) {
   const { x: left, y: top, w, h } = state.maskArea;
-  const { layer: layerName, value } = BRUSHES[state.mode];
+  const { layer: layerName, value, painted } = BRUSHES[state.mode];
   const brushWidth = state.brushSize * pixelSize;
   const radiusX = ((brushWidth / w) * GRID) / 2;
   const radiusY = ((brushWidth / h) * GRID) / 2;
@@ -352,24 +367,21 @@ function paint({ point: [x, y], pixelSize }) {
   const [lastX, lastY] = drag.lastCell || [cellX, cellY];
   const dabs = Math.max(1, Math.ceil(Math.hypot((cellX - lastX) / radiusX, (cellY - lastY) / radiusY) * 2));
   for (let i = 1; i <= dabs; i++) {
-    dab(
-      layer,
-      lastX + ((cellX - lastX) * i) / dabs,
-      lastY + ((cellY - lastY) * i) / dabs,
-      radiusX,
-      radiusY,
-      value(brushWidth),
-    );
+    const at = [lastX + ((cellX - lastX) * i) / dabs, lastY + ((cellY - lastY) * i) / dabs, radiusX, radiusY];
+    dab(layer, ...at, value(brushWidth));
+    if (painted) dab(state.painted, ...at, painted);
   }
   drag.lastCell = [cellX, cellY];
   drag.trail?.push([x, y]);
 }
 
 function startPainting(pointer) {
-  const { layer, hasTrail } = BRUSHES[state.mode];
+  const { layer, hasTrail, painted } = BRUSHES[state.mode];
   rememberForUndo();
   // Paint on a copy, so undo keeps the earlier one
-  state[layer] = state[layer]?.slice() ?? new Float32Array(GRID * GRID);
+  const copy = (name) => state[name]?.slice() ?? new Float32Array(GRID * GRID);
+  state[layer] = copy(layer);
+  if (painted) state.painted = copy('painted');
   drag = { kind: 'paint', trail: hasTrail ? [] : null, brushWidth: state.brushSize * pointer.pixelSize };
   paint(pointer);
   updateOutline();
@@ -380,11 +392,11 @@ function startPainting(pointer) {
 function startDrag(pointer) {
   const { point, pixelSize } = pointer;
   if (state.mode === 'sym') {
-    const part = state.symmetry && symmetryPartAt(point, pixelSize);
+    const part = isSymmetryOn() && symmetryPartAt(point, pixelSize);
     if (!part) return;
     rememberForUndo();
     drag = { kind: 'symmetry', part, start: point, before: state.symmetry };
-  } else if (state.mode === 'pick' || state.mode === 'more') {
+  } else if (['pick', 'more', 'crop'].includes(state.mode)) {
     drag = { kind: 'box', corners: [point, point] };
   } else if (state.mode === 'corners') {
     const { corners } = state.reference;
@@ -413,16 +425,6 @@ function continueDrag(pointer) {
   }
 }
 
-/** The picked box in whole photo bounds, or null if it was too small to mean anything. */
-function pickedArea([[x0, y0], [x1, y1]]) {
-  const { width, height } = state.photo.canvas;
-  const x = Math.max(0, Math.min(x0, x1));
-  const y = Math.max(0, Math.min(y0, y1));
-  const w = Math.min(width, Math.max(x0, x1)) - x;
-  const h = Math.min(height, Math.max(y0, y1)) - y;
-  return w > 40 && h > 40 ? { x, y, w, h } : null;
-}
-
 /** Which tool is under a point in the photo, or -1. */
 function toolAt([x, y]) {
   return allTools().findIndex(({ outline }) => {
@@ -436,10 +438,10 @@ function toolAt([x, y]) {
 }
 
 /**
- * Starts listening. onPick gets the box drawn around a tool, onChoose which tool of a set was tapped, and onChange
- * follows any other edit.
+ * Starts listening. onPick gets the area of the box drawn around a tool, onCrop the corners of the one to crop to, onChoose
+ * which tool of a set was tapped, and onChange follows any other edit.
  */
-export function listenToStage({ onPick, onChoose, onChange }) {
+export function listenToStage({ onPick, onCrop, onChoose, onChange }) {
   let frame = 0;
 
   document.addEventListener('click', (event) => {
@@ -449,7 +451,7 @@ export function listenToStage({ onPick, onChoose, onChange }) {
   });
 
   document.addEventListener('pointerdown', (event) => {
-    if (event.target !== canvas() || state.progress || state.isBusy || state.mode === 'look') return;
+    if (event.target !== canvas() || state.progress || state.isBusy || STILL_MODES.includes(state.mode)) return;
     event.preventDefault();
     event.target.setPointerCapture(event.pointerId);
     startDrag(pointerInPhoto(event));
@@ -471,9 +473,11 @@ export function listenToStage({ onPick, onChoose, onChange }) {
     const { kind, corners } = drag;
     drag = null;
     if (kind === 'box') {
-      const area = pickedArea(corners);
-      if (area) onPick(area);
-      else draw();
+      const box = draggedBox(corners);
+      const area = onPhoto(boxAround(box));
+      if (!area) draw();
+      else if (state.mode === 'crop') onCrop(box);
+      else onPick(area);
       return;
     }
     if (kind === 'corner') {

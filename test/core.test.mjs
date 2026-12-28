@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   GRID,
   area,
-  box,
+  bounds,
   bridge,
   dab,
   dxf,
@@ -24,6 +24,7 @@ import {
   setRecord,
   simplify,
   size,
+  sizeOfAll,
   slug,
   smooth,
   squareUp,
@@ -110,7 +111,8 @@ test('the outline follows a soft-edged ellipse to a fraction of a cell, and igno
   const trueArea = Math.PI * radiusX * radiusY;
   assertNear(Math.abs(area(ring)), trueArea, trueArea * 0.003, 'area');
 
-  const { length, width } = box(smooth(ring, 1, 1.5));
+  const [left, top, right, bottom] = bounds(smooth(ring, 1, 1.5));
+  const [length, width] = [right - left, bottom - top];
   assertNear(length, 600, 1, 'length');
   assertNear(width, 180, 1, 'width');
 });
@@ -237,6 +239,66 @@ test('the end nearer the top stays at the top, and the shape is never mirrored',
     const top = points.filter(([, y]) => y < 5).map(([x]) => x);
     assert.ok(Math.max(...bottom) > 95, 'the foot points right');
     assert.ok(Math.max(...top) < 35 && Math.min(...top) < 5, 'the stem is on the left');
+  }
+});
+
+test('scissors stand the way they are shown, though a slanted box around them would be smaller', () => {
+  // A blade on the right, and two handles of which the left one reaches further out
+  const scissors = [
+    [45, 0],
+    [60, 90],
+    [80, 125],
+    [70, 160],
+    [55, 164],
+    [40, 150],
+    [30, 160],
+    [15, 157],
+    [0, 125],
+    [30, 90],
+  ];
+  const shape = finish(scissors, { length: 164 });
+  assertNear(shape.width, 80, 1.5, 'width');
+  const [across] = shape.points.reduce((best, point) => (point[1] < best[1] ? point : best));
+  assertNear(across, 45, 5, 'the tip of the blade is above the middle');
+  const slanted = scissors.map((point) => turnBy(0.5, point));
+  assertNear(finish(slanted, { length: 164 }).width, shape.width, 0.2, 'a slant is measured along the tool');
+  const straightened = finish(slanted, { length: 164, viewAngle: -0.5, isStraightened: true });
+  assertNear(straightened.width, 80, 0.01, 'straightened by hand, it is as it was');
+});
+
+test('turning the photo on screen turns the outline end for end, and changes nothing else', () => {
+  const wedge = [
+    [0, 0],
+    [30, 0],
+    [60, 400],
+    [-30, 400],
+  ];
+  const paper = [
+    [-100, -50],
+    [116, -50],
+    [116, 450],
+    [-100, 450],
+  ];
+  const widthAtTop = ({ points }) => {
+    const top = points.filter(([, y]) => y < 5).map(([x]) => x);
+    return Math.max(...top) - Math.min(...top);
+  };
+  for (const options of [{ length: 200 }, { ref: { corners: paper, w: 108, h: 250 } }]) {
+    const asShot = finish(wedge, options);
+    for (const [degrees, isTurnedOver] of [
+      [80, false],
+      [180, true],
+      [-100, true],
+    ]) {
+      const turned = finish(wedge, { ...options, viewAngle: (degrees * Math.PI) / 180 });
+      assert.equal(turned.length, asShot.length);
+      assert.equal(turned.width, asShot.width);
+      assert.equal(widthAtTop(turned) > 40, isTurnedOver, `${degrees} degrees`);
+    }
+    const lay = sizeOfAll([asShot.asItLay(1)]);
+    const quarter = sizeOfAll([finish(wedge, { ...options, viewAngle: Math.PI / 2 }).asItLay(1)]);
+    assertNear(quarter.width, lay.height, 0.01, 'in a set, as long across as it was down');
+    assertNear(quarter.height, lay.width, 0.01);
   }
 });
 

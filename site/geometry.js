@@ -118,26 +118,6 @@ export function simplify(ring, tolerance) {
   return ring.filter((_, i) => keep[i]);
 }
 
-/** The convex hull (Andrew's monotone chain). */
-export function hull(points) {
-  const sorted = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const halfHull = (ordered) => {
-    const chain = [];
-    for (const point of ordered) {
-      while (chain.length > 1) {
-        const [a, b] = chain.slice(-2);
-        const turn = (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
-        if (turn > 0) break;
-        chain.pop();
-      }
-      chain.push(point);
-    }
-    chain.pop(); // the other half starts with it
-    return chain;
-  };
-  return [...halfHull(sorted), ...halfHull(sorted.reverse())];
-}
-
 /** The extent of the points along a direction and across it. The angle is in radians. */
 export function extent(points, angle) {
   const cos = Math.cos(angle);
@@ -146,19 +126,70 @@ export function extent(points, angle) {
   return { along: right - left, across: bottom - top };
 }
 
-/** The smallest box around the shape, at any angle: its length, its width and the angle of its length. */
-export function box(points) {
-  const corners = hull(points);
-  let best = null;
+/**
+ * Which way a shape runs, as an angle in radians, and how much longer than wide it is. It goes by where all of the shape
+ * lies (its principal axis), so an end that sticks out on one side, such as a scissor blade, hardly turns it.
+ */
+export function longAxis(ring) {
+  const [originX, originY] = ring[0]; // sums stay small and exact this way
+  let [doubled, x, y, xx, yy, xy] = [0, 0, 0, 0, 0, 0];
+  ring.forEach((point, i) => {
+    const next = ring[(i + 1) % ring.length];
+    const [ax, ay, bx, by] = [point[0] - originX, point[1] - originY, next[0] - originX, next[1] - originY];
+    const cross = ax * by - bx * ay;
+    doubled += cross;
+    x += (ax + bx) * cross;
+    y += (ay + by) * cross;
+    xx += (ax * ax + ax * bx + bx * bx) * cross;
+    yy += (ay * ay + ay * by + by * by) * cross;
+    xy += (ax * by + 2 * ax * ay + 2 * bx * by + bx * ay) * cross;
+  });
+  const middleX = x / (3 * doubled);
+  const middleY = y / (3 * doubled);
+  const spreadX = xx / (6 * doubled) - middleX * middleX;
+  const spreadY = yy / (6 * doubled) - middleY * middleY;
+  const both = xy / (12 * doubled) - middleX * middleY;
+  const average = (spreadX + spreadY) / 2;
+  const difference = Math.hypot((spreadX - spreadY) / 2, both);
+  return {
+    angle: Math.atan2(2 * both, spreadX - spreadY) / 2,
+    elongation: Math.sqrt((average + difference) / Math.max(average - difference, 1e-9)),
+  };
+}
+
+/** Straight sides count as running one way if they're within this of each other, and only near the way the tool runs. */
+const SAME_WAY = (1.5 * Math.PI) / 180;
+const NEARLY_LENGTHWISE = (20 * Math.PI) / 180;
+
+/** The share of the lengthwise outline, and of the whole shape's length, that has to run one way to go by it. */
+const MOST_SIDES = 0.65;
+const LONG_ENOUGH = 0.8;
+
+/**
+ * Like longAxis, but for a shape with long straight sides the angle is theirs. A bent shape, such as a hex key, leans by
+ * where its weight lies, though nobody would call it crooked.
+ */
+export function wayItRuns(ring) {
+  const { angle, elongation } = longAxis(ring);
+  const { along: length } = extent(ring, angle);
+  const sides = [];
+  const corners = simplify(ring, length / 300);
   corners.forEach(([ax, ay], i) => {
     const [bx, by] = corners[(i + 1) % corners.length];
-    const angle = Math.atan2(by - ay, bx - ax);
-    const { along, across } = extent(corners, angle);
-    if (!best || along * across < best.along * best.across) best = { along, across, angle };
+    const turned = Math.atan2(by - ay, bx - ax) - angle;
+    const lean = turned - Math.round(turned / Math.PI) * Math.PI;
+    if (Math.abs(lean) < NEARLY_LENGTHWISE) sides.push({ lean, length: Math.hypot(bx - ax, by - ay) });
   });
-  return best.along >= best.across
-    ? { length: best.along, width: best.across, angle: best.angle }
-    : { length: best.across, width: best.along, angle: best.angle + Math.PI / 2 };
+  const lengthOf = (some) => some.reduce((sum, side) => sum + side.length, 0);
+  let best = { sides: [], length: 0 };
+  for (const { lean } of sides) {
+    const alike = sides.filter((side) => Math.abs(side.lean - lean) < SAME_WAY);
+    const total = lengthOf(alike);
+    if (total > best.length) best = { sides: alike, length: total };
+  }
+  if (best.length < MOST_SIDES * lengthOf(sides) || best.length < LONG_ENOUGH * length) return { angle, elongation };
+  const lean = best.sides.reduce((sum, side) => sum + side.lean * side.length, 0) / best.length;
+  return { angle: angle + lean, elongation };
 }
 
 /**

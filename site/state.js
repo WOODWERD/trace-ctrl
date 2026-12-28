@@ -13,6 +13,7 @@ import {
   readLength,
   record,
   setRecord,
+  size,
   slug,
   smooth,
   tidy,
@@ -34,10 +35,16 @@ const NEW_PHOTO = {
   photoSheet: null, // the printed sheet, if it was found in the photo
   cameraHeight: '', // as typed, for photos that don't say which lens they were taken with
   runsPastSheet: false,
+  turn: 0, // how far the photo is turned on screen, clockwise: 0, 90, 180 or 270
+  tilt: 0, // and how far past that, in degrees, to straighten it
+  isTiltSet: false, // whether that was set by hand. If not, it follows the tool
+  crop: null, // the part of the photo to keep, as its four corners in photo pixels, or null for all of it
+  isTraced: false, // whether the photo has been traced since it was opened or cropped
   progress: null, // the tracer's current step, or null when it's idle
   traceError: null,
-  mode: 'look', // what a drag on the photo does: look, add, erase, tidy, skip, pick, more, sym or corners
-  step: 'clean', // the step the person is on: clean, sym, size or save
+  mode: 'photo', // what a drag on the photo does: photo and look do nothing, and crop, add, erase, tidy, skip, pick, more,
+  // sym and corners do what their buttons say
+  step: 'photo', // the step the person is on: photo, clean, sym, size or save
   savedId: null,
 };
 
@@ -55,11 +62,17 @@ const NEW_LABELS = {
 const NEW_TRACE = {
   mask: null, // how sure the tracer is that each cell is tool, 0 to 1, over maskArea
   maskArea: null, // the part of the photo the mask covers, in photo pixels
+  key: null, // what the tracer knows this tool by
+  traced: null, // the mask as the tracer left it, before any painting
+  painted: null, // 1 in each cell painted with Add, and -1 with Erase, to keep when the tracer goes over it again
+  shadow: 0, // where the tracer draws the line, from -1, where shadows count as tool, to 1. At 0 it's its own choice
+  isAllShadow: false, // whether that leaves nothing of the tool, so the last outline stays
   smoothing: null, // how far the edge may move in each cell, painted with Simplify
   ignored: null, // 1 in each cell with something over the tool, painted with Ignore
   symmetry: null, // { a, b, from, to, keep, isHandPlaced }; keep is null while symmetry is off
   outline: null, // the traced edge, in photo pixels
   unfoldedOutline: null, // the same before symmetry
+  looksAsymmetric: null, // whether its two sides are too different to fold, or null if nobody has looked yet
   sideGap: 0, // how far apart the two sides are, in the units of the photo or the reference
   sideGapPercent: 0, // the same as a share of the tool's length
   shape: null, // the finished outline in mm, from finish(), once there's a size to go by
@@ -120,9 +133,9 @@ function withEachTool(change) {
   state.savedId = savedId;
 }
 
-/** Takes in what the tracer found, each { mask, area }. `place` says which tools they replace: 'all', 'chosen' or 'none'. */
+/** Takes in what the tracer found, each { key, mask, area }. `place` says which tools they replace: 'all', 'chosen' or 'none'. */
 export function addTraces(traces, place) {
-  const traced = ({ mask, area }) => ({ ...newTrace(), mask, maskArea: area });
+  const traced = ({ key, mask, area }) => ({ ...newTrace(), key, mask, traced: mask, maskArea: area });
   if (place === 'chosen') {
     Object.assign(state, traced(traces[0]));
   } else {
@@ -134,6 +147,28 @@ export function addTraces(traces, place) {
   if (place === 'all') withEachTool(updateOutline);
   else updateOutline();
   updateSetScale();
+  straightenToTool();
+  if (!isSet()) judgeSymmetry(); // it takes a moment, so in a set each one waits for its Symmetry step
+}
+
+/** The tracer's mask with what was painted on top. */
+const withPainting = (traced, painted) =>
+  painted ? traced.map((value, i) => (painted[i] ? Number(painted[i] > 0) : value)) : traced;
+
+/** Takes in a tool that the tracer went over again, for the shadow control. Painting on it stays. */
+export function retrace({ key, mask, isQuick }) {
+  const index = allTools().findIndex((tool) => tool.key === key);
+  if (index < 0) return; // it was taken out meanwhile
+  const { chosen } = state;
+  chooseTool(index);
+  state.isAllShadow = !mask;
+  if (mask) Object.assign(state, { traced: mask, mask: withPainting(mask, state.painted) });
+  updateOutline({ isQuick });
+  if (!isQuick) {
+    straightenToTool();
+    if (!isSet()) judgeSymmetry();
+  }
+  chooseTool(chosen);
 }
 
 /** Takes the chosen tool out of the set. */
@@ -148,6 +183,35 @@ export function removeTool() {
 export const toolName = (tool, index) => tool.name.trim() || `Tool ${index + 1}`;
 
 const averageScale = (tools) => tools.reduce((sum, { shape }) => sum + shape.scale, 0) / tools.length;
+
+/** How far the photo is turned on screen, clockwise, in radians. */
+export const viewAngle = () => ((state.turn + state.tilt) * Math.PI) / 180;
+
+/** Turns the photo on screen. The outlines stay where they are on it, but which end is up follows what's on screen. */
+export function turnPhoto({ turn = state.turn, tilt = state.tilt }) {
+  Object.assign(state, { turn: (turn + 360) % 360, tilt });
+  const { savedId } = state;
+  if (state.outline) withEachTool(updateShape);
+  state.savedId = savedId;
+}
+
+/** Turns the photo the little that stands the tool straight, unless that was set by hand. A set stays as it lies. */
+export function straightenToTool() {
+  if (state.isTiltSet || isSet() || !state.preview) return;
+  const { toPhoto, path } = state.preview;
+  const [across, down] = size(path);
+  const [topX, topY] = toPhoto([across / 2, 0]);
+  const [bottomX, bottomY] = toPhoto([across / 2, down]);
+  const lean = (Math.atan2(topX - bottomX, bottomY - topY) * 180) / Math.PI + state.turn;
+  state.tilt = Number((Math.round(lean / 90) * 90 - lean).toFixed(1));
+}
+
+/** Turns the photo by quarters until the top of the photo sheet is up. */
+export function turnSheetUpright() {
+  const [topLeft, , , bottomLeft] = state.photoSheet.corners;
+  const up = Math.atan2(topLeft[1] - bottomLeft[1], topLeft[0] - bottomLeft[0]);
+  turnPhoto({ turn: Math.round((-90 - (up * 180) / Math.PI) / 90) * 90 });
+}
 
 /** The scale that the typed lengths in a set give, or null if there are none. */
 function typedScale() {
@@ -366,6 +430,8 @@ export function updateShape({ isQuick = false } = {}) {
   const options = {
     axis: isSymmetryOn() ? [state.symmetry.a, state.symmetry.b] : null,
     tolerance: DETAILS[state.detail],
+    viewAngle: viewAngle(),
+    isStraightened: state.isTiltSet && !isSet(),
     isQuick,
   };
   state.shape = finish(state.outline, {
@@ -411,8 +477,19 @@ export function placeCenterline() {
 }
 
 /** Suggests a centerline, unless there's already one that's in use or was moved by hand. */
-export function suggestCenterline() {
+function suggestCenterline() {
   if (!state.symmetry || (!isSymmetryOn() && !state.symmetry.isHandPlaced)) placeCenterline();
+}
+
+/** Sides further apart than this, as a percentage of the tool's length, aren't meant to match. */
+export const ASYMMETRIC_FROM = 2.5;
+
+/** Looks whether the tool has two matching sides. It only decides what the Symmetry step suggests. */
+export function judgeSymmetry() {
+  if (!state.outline || isSymmetryOn()) return;
+  suggestCenterline();
+  foldOutline(QUICK_FOLD_GRID); // with symmetry off, this only measures
+  state.looksAsymmetric = state.sideGapPercent >= ASYMMETRIC_FROM;
 }
 
 // ---------- undo ----------
@@ -420,8 +497,8 @@ export function suggestCenterline() {
 const MOST_UNDO_STEPS = 10;
 
 export function rememberForUndo() {
-  const { mask, smoothing, ignored, symmetry } = state;
-  state.undoStack.push({ mask, smoothing, ignored, symmetry });
+  const { mask, traced, painted, shadow, isAllShadow, smoothing, ignored, symmetry } = state;
+  state.undoStack.push({ mask, traced, painted, shadow, isAllShadow, smoothing, ignored, symmetry });
   if (state.undoStack.length > MOST_UNDO_STEPS) state.undoStack.shift();
 }
 
