@@ -1,5 +1,9 @@
 # Changelog
 
+## x0.0.4, 2026-12-27
+
+- The All WOODWERD tools menu lists Know Tools, guides to using hand tools correctly.
+
 ## x0.0.3, 2026-12-28
 
 - Share hands a tool to Tool Profiles, the public library, without its photo or home.
