@@ -1,5 +1,9 @@
 # Changelog
 
+## x0.0.7, 2026-12-29
+
+- Know Tools moved to Know it, a new group in the All WOODWERD tools menu.
+
 ## x0.0.6, 2026-12-28
 
 - The page says in plain text what Trace Ctrl does, under the app, and its title and description say what it is for,
