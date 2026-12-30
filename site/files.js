@@ -5,7 +5,7 @@ import { circleOf, flatten } from './arcs.js';
 import { sizeOfAll } from './shape.js';
 import { slug } from './text.js';
 
-export const VERSION = 'x0.0.7';
+export const VERSION = 'x0.0.8';
 
 /** The version of trace.json's layout. Grid Ctrl reads these files, so a change here needs one there. */
 export const FORMAT = 1;
