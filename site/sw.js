@@ -2,7 +2,7 @@
 // Lets the page work offline: network first, with the last copy as a fallback.
 // Saves go straight to api.github.com and never pass through here.
 
-const CACHE = 'trace-ctrl-x0.0.9'; // change with each release, so old copies are cleared out
+const CACHE = 'trace-ctrl-x0.0.10'; // change with each release, so old copies are cleared out
 const FILES = [
   './',
   'index.html',
@@ -39,6 +39,7 @@ const FILES = [
   'view.js',
   'worker.js',
   'photo-sheet.pdf',
+  'photo-sheet-a4.pdf',
   'photo-sheet.png',
   'manifest.webmanifest',
   'favicon.svg',

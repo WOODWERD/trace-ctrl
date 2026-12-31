@@ -1,5 +1,10 @@
 # Changelog
 
+## x0.0.10, 2026-12-31
+
+- The photo sheet comes in A4 as well as Letter. The marks and rulers are the same size on both, so a photo of either works
+  the same way.
+
 ## x0.0.9, 2026-12-31
 
 - The user guide shows every step: marked screenshots of each screen, on a phone or a computer, light or dark, a

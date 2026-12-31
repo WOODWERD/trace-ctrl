@@ -127,12 +127,12 @@ export const photoScreen = () =>
         <h3>The photo sheet gives the best trace</h3>
         <p>Its corner marks square up the photo and set the size, and the white paper makes the edge easy to find.</p>
         <ol class="steps">
-          <li><b>Print it at 100%,</b> or Actual size, on Letter paper. Page 1 is enough for most tools.</li>
+          <li><b>Print it at 100%,</b> or Actual size, on Letter or A4 paper. Page 1 is enough for most tools.</li>
           <li><b>Check the print.</b> A bank card's long edge should match the line at the bottom.</li>
           <li><b>Put it on the floor</b> and lay the tool in the white, one end on the blue zero line, with all four corner marks showing. For a set, leave a finger's width between tools.</li>
           <li><b>Shoot from belly height,</b> straight above, with the phone flat. Zoom in until the sheet fills the picture, and keep your own shadow off it.</li>
         </ol>
-        <div class="row"><a class="key" href="photo-sheet.pdf" target="_blank" rel="noopener">Get the photo sheet to print</a></div>
+        <div class="row"><span>Get the photo sheet:</span><a class="key" href="photo-sheet.pdf" target="_blank" rel="noopener">Letter</a><a class="key" href="photo-sheet-a4.pdf" target="_blank" rel="noopener">A4</a></div>
       </div>
     </div>
     <label class="drop big" id="dropZone"><span class="key go">Choose your photo<input type="file" accept="image/*" data-in="photo" hidden></span><span>or drop it here</span></label>

@@ -12,7 +12,7 @@ Free, with no CAD and no account. Saves SVG and DXF, or opens the outline in Gri
 
 - **Finds the tool** in a photo and follows its edge. On the photo sheet it goes by the tool's edges, and elsewhere by what isn't the surface's color. There's no trained model.
 - **Draws a clean path:** straight lines and smooth arcs through as few points as it can, with a choice of how closely it follows the edge.
-- **Makes it true size** from the length you measure, or from a [printed photo sheet](site/photo-sheet.pdf) under the tool, with nothing to type.
+- **Makes it true size** from the length you measure, or from a printed photo sheet ([Letter](site/photo-sheet.pdf) or [A4](site/photo-sheet-a4.pdf)) under the tool, with nothing to type.
 - **Takes a whole set.** Lay several tools side by side on the photo sheet, and each gets its own outline, all in one file for one bin.
 - **Straightens a tilted photo,** using the photo sheet, a sheet of paper or the squares of a cutting mat.
 - **Checks itself.** Measure the width too, and it says if the two don't agree.
