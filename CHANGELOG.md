@@ -1,5 +1,10 @@
 # Changelog
 
+## x0.0.9, 2026-12-31
+
+- The user guide shows every step: marked screenshots of each screen, on a phone or a computer, light or dark, a
+  drawing of how to take the photo, and before and after examples of fixing a shadow and a rubber band.
+
 ## x0.0.8, 2026-12-29
 
 - The All WOODWERD tools menu lists Know 3D Printing under Know it, in place of the Support-free library.

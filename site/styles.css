@@ -1066,7 +1066,9 @@ details.alltools[open] > summary::after {
   font-size: var(--t-cap);
   overflow-wrap: anywhere;
 }
-.guide .pad {
+.guide .pad > p,
+.guide .marks,
+.guide .more {
   max-width: 72ch;
 }
 
@@ -1567,4 +1569,116 @@ details.alltools[open] > summary::after {
 }
 .about ol {
   padding-left: 21px;
+}
+
+/* ---------- Pictures in the user guide ---------- */
+.guide figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guide figure img,
+.guide figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
+.guide figcaption {
+  font-size: var(--t-cap);
+  color: var(--soft);
+}
+.guide figcaption b {
+  color: var(--ink);
+}
+.guide h3 {
+  margin: 8px 0 0;
+  font-size: var(--t-body);
+  font-weight: 600;
+}
+/* The numbers in this list are the numbers on the picture next to it. */
+.guide .marks {
+  list-style: none;
+  counter-reset: mark;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guide .marks li {
+  counter-increment: mark;
+  position: relative;
+  margin: 0;
+  padding-left: 34px;
+  min-height: 24px;
+}
+.guide .marks li::before {
+  content: counter(mark);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #e39a1f;
+  color: #0c0b09;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+}
+.guide .side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 377px);
+  gap: 21px;
+  align-items: start;
+}
+.guide .side > div {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.guide .looks {
+  display: grid;
+  grid-template-columns: repeat(var(--across, 3), minmax(0, 1fr));
+  gap: 13px;
+}
+.guide .more summary {
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 34px;
+  display: list-item;
+  align-content: center;
+}
+.guide .more[open] > :not(summary) {
+  margin-top: 8px;
+}
+/* Each picture comes in light and dark. A hidden one is never downloaded. */
+.guide .on-dark {
+  display: none;
+}
+:root[data-theme='dark'] .guide .on-light {
+  display: none;
+}
+:root[data-theme='dark'] .guide .on-dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .guide .on-light {
+    display: none;
+  }
+  :root:not([data-theme='light']) .guide .on-dark {
+    display: block;
+  }
+}
+@media (max-width: 700px) {
+  .guide .side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .guide .looks {
+    grid-template-columns: repeat(var(--across-phone, 1), minmax(0, 1fr));
+  }
 }
